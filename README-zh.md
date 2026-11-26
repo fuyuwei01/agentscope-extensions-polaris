@@ -231,9 +231,11 @@ agentscope:
 
 会话结束调用 `PolarisMcpClientFactory.release(agent.getToolkit())`，只移除该副本的工具，其他副本继续使用共享连接。原始 Toolkit 也保留使用权，单例 Toolkit 可以继续构建新 Agent；不再使用原始 Toolkit 时调用 `factory.release(originalToolkit)`。全部使用者释放或被垃圾回收后才关闭连接。AgentScope 构建 Agent 时复制 Toolkit，Spring 后处理器自动识别副本；代码中自行构建 Agent 时调用 `factory.retain(agent.getToolkit())`。默认 `idle-timeout: 10m` 回收闲置网络连接和发现订阅，下一次调用重新初始化，业务会话状态不保证保留。
 
+设置 `ToolkitConfig.allowToolDeletion(false)` 时，只要 Toolkit 仍持有任意已绑定的 MCP 工具，`release()` 就保留它的使用权，这些工具仍可正常调用；该使用权在 Toolkit 被垃圾回收或工厂关闭时结束。
+
 `name`、`async-client`、超时都是可选客户端策略；默认异步、请求超时 30s、初始化超时 10s。HTTPS 服务按需配置 `default-scheme: https`；鉴权使用消费方的 `headers` 或 Builder `headerProvider`。服务端 IP、传输和入口路径不在客户端重复配置。
 
-同一 Wrapper 的调用复用所选实例，实例失效后连接兼容副本；不同工具 Schema 或工具重名明确失败。已经发送的工具请求不自动重放。SDK 高级路由和逐次调用负载均衡不在首期。
+同一 Wrapper 的调用复用所选实例，实例失效后连接兼容副本。已经发送到旧实例的调用会保留旧连接，直到调用完成、报错或取消；显式关闭客户端或工厂会立即关闭连接。不同工具 Schema 或工具重名明确失败。已经发送的工具请求不自动重放。SDK 高级路由和逐次调用负载均衡不在首期。
 
 普通 Java、Spring Boot 客户端、Spring AI Polaris MCP Server 示例及真实北极星 E2E 入口见 [MCP 示例](agentscope-extensions-polaris-example/mcp/README.md)。
 
