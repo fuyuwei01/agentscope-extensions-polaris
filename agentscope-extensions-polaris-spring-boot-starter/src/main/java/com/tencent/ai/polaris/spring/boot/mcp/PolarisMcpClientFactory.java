@@ -178,7 +178,8 @@ public class PolarisMcpClientFactory implements AutoCloseable {
 
     /**
      * Removes only this owner's MCP tools. Shared connections close after the last owner releases
-     * them; the original Toolkit remains an owner until released or garbage collected.
+     * them. A Toolkit that prevents tool deletion remains an owner while it retains any bound MCP
+     * tool, until garbage collection or factory shutdown.
      */
     public void release(Toolkit toolkit) {
         List<Binding> released = new ArrayList<>();
@@ -190,6 +191,11 @@ public class PolarisMcpClientFactory implements AutoCloseable {
                     if (binding.retired || !binding.contains(toolkit)) continue;
                     for (Map.Entry<String, AgentTool> tool : binding.tools.entrySet())
                         toolkit.removeToolIfSame(tool.getKey(), tool.getValue());
+                    // Deletion may be disabled. Keep ownership of any surviving shared tool.
+                    // Replaced or absent tools no longer reference this binding's connections.
+                    if (binding.tools.entrySet().stream()
+                            .anyMatch(entry -> toolkit.getTool(entry.getKey()) == entry.getValue()))
+                        continue;
                     binding.toolkits.removeIf(
                             reference -> reference.get() == null || reference.get() == toolkit);
                     lastOwner = binding.toolkits.isEmpty();

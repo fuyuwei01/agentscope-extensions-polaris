@@ -610,6 +610,60 @@ class PolarisMcpDiscoveryTest {
     }
 
     @Test
+    void removalLetsACallLongerThanTenSecondsFinishBeforeClosing() throws Exception {
+        Registry registry = new Registry(instance("a", "mcp-streamable-http", null));
+        Sinks.One<McpSchema.CallToolResult> pending = Sinks.one();
+        CountDownLatch oldClosed = new CountDownLatch(1);
+        FakeClient old =
+                new FakeClient(List.of(TOOL)) {
+                    @Override
+                    public Mono<McpSchema.CallToolResult> callTool(
+                            String name, Map<String, Object> args) {
+                        calls.incrementAndGet();
+                        return pending.asMono();
+                    }
+
+                    @Override
+                    public void close() {
+                        super.close();
+                        // Closing a native transport also terminates its pending requests.
+                        pending.tryEmitError(new IllegalStateException("Transport closed"));
+                        oldClosed.countDown();
+                    }
+                };
+        FakeClient replacement = new FakeClient(List.of(TOOL));
+        try (PolarisMcpServerManager manager =
+                        new PolarisMcpServerManager(registry.consumer, "default");
+                PolarisMcpClientWrapper client =
+                        PolarisMcpClientBuilder.create("tools", manager)
+                                .clientFactory(
+                                        endpoint -> "a".equals(endpoint.id()) ? old : replacement)
+                                .build()) {
+            client.initialize().block(WAIT);
+            CompletableFuture<McpSchema.CallToolResult> sent =
+                    client.callTool("lookup", Map.of()).toFuture();
+            registry.update(instance("b", "mcp-streamable-http", null));
+            client.initialize().block(WAIT);
+            assertEquals("b", client.getSelectedEndpoint().id());
+
+            // Keep the request pending beyond the former ten-second retirement deadline.
+            assertFalse(oldClosed.await(11, TimeUnit.SECONDS));
+            assertFalse(sent.isDone());
+            pending.tryEmitValue(
+                    McpSchema.CallToolResult.builder().addTextContent("old result").build());
+            assertEquals(
+                    "old result",
+                    ((McpSchema.TextContent) sent.get(5, TimeUnit.SECONDS).content().get(0))
+                            .text());
+            assertTrue(oldClosed.await(5, TimeUnit.SECONDS));
+            assertEquals(1, old.closes.get());
+            assertEquals(1, old.calls.get());
+            assertEquals(0, replacement.calls.get());
+        }
+        assertEquals(1, old.closes.get());
+    }
+
+    @Test
     void managerShutdownAlsoClosesItsConsumers() {
         Registry registry = new Registry(instance("a", "mcp-streamable-http", null));
         FakeClient fake = new FakeClient(List.of(TOOL));

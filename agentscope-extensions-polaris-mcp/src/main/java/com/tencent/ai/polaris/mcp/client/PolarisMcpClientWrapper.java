@@ -38,7 +38,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
@@ -465,13 +464,9 @@ public final class PolarisMcpClientWrapper extends McpClientWrapper {
         void retire() {
             if (retired) return;
             retired = true;
+            // In-flight calls retain this transport until completion, error or cancellation.
+            // A fixed grace period can interrupt calls before their configured request timeout.
             if (calls == 0) asyncClose();
-            else
-                try {
-                    manager.timer().schedule(this::asyncClose, 10, TimeUnit.SECONDS);
-                } catch (RuntimeException e) {
-                    asyncClose();
-                }
         }
 
         void release() {

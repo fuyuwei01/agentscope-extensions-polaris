@@ -242,7 +242,9 @@ The default Agent receives the populated Toolkit. Set `toolkit-bean-name` for a 
 
 Release sessions with `PolarisMcpClientFactory.release(agent.getToolkit())`. Releasing one copy removes only its tools; other copies keep their shared connection. The original Toolkit also remains an owner, allowing a singleton Toolkit to create more Agents. When it is no longer needed, call `factory.release(originalToolkit)`; connections close after all owners are released or garbage collected. The default `idle-timeout: 10m` recycles unused connections and discovery leases; the next call initializes again, without guaranteeing preservation of server-side state. Optional client policies default to asynchronous clients, a 30s request timeout and a 10s initialization timeout. Configure `default-scheme: https` for HTTPS and caller-owned `headers` or a Java `headerProvider` for authentication.
 
-Calls reuse the selected instance. An unavailable instance triggers a new connection to a replica with compatible tool definitions. Conflicting tool names fail binding. Sent tool calls are never replayed automatically. Advanced Polaris routing and per-call balancing are outside this initial implementation.
+With `ToolkitConfig.allowToolDeletion(false)`, `release()` preserves ownership while the Toolkit still holds any bound MCP tools. Those tools remain callable; ownership ends when the Toolkit is garbage collected or the factory shuts down.
+
+Calls reuse the selected instance. An unavailable instance triggers a new connection to a replica with compatible tool definitions. Calls already sent to the old instance keep its connection until completion, error or cancellation; explicit client or factory shutdown closes it immediately. Conflicting tool names fail binding. Sent tool calls are never replayed automatically. Advanced Polaris routing and per-call balancing are outside this initial implementation.
 
 See the [MCP examples](agentscope-extensions-polaris-example/mcp/README.md) for Java and Spring Boot clients, a Spring AI Polaris MCP Server, and an opt-in E2E test against a real Polaris registry.
 

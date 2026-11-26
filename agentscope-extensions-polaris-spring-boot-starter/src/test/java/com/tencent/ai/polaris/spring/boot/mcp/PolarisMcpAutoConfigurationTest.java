@@ -42,6 +42,7 @@ import io.agentscope.core.skill.AgentSkill;
 import io.agentscope.core.skill.repository.AgentSkillRepository;
 import io.agentscope.core.tool.ToolCallParam;
 import io.agentscope.core.tool.Toolkit;
+import io.agentscope.core.tool.ToolkitConfig;
 import io.agentscope.core.tool.mcp.McpClientWrapper;
 import io.agentscope.spring.boot.AgentscopeAutoConfiguration;
 import io.modelcontextprotocol.json.McpJsonMapper;
@@ -265,6 +266,50 @@ class PolarisMcpAutoConfigurationTest {
             assertThat(second.getToolNames()).isEmpty();
             assertThat(creations).hasValue(1);
             assertThat(closes).hasValue(1);
+        }
+        assertThat(closes).hasValue(1);
+    }
+
+    @Test
+    void releaseRetainsOwnersWhoseToolkitDisablesToolDeletion() {
+        try (PolarisMcpClientFactory factory = factory()) {
+            Toolkit original =
+                    new Toolkit(ToolkitConfig.builder().allowToolDeletion(false).build());
+            factory.bind(original);
+            Toolkit copy = original.copy();
+            factory.retain(copy);
+
+            factory.release(original);
+            assertLookup(original);
+            assertLookup(copy);
+            assertThat(closes).hasValue(0);
+
+            factory.release(copy);
+            factory.release(original);
+            assertLookup(original);
+            assertLookup(copy);
+            assertThat(closes).hasValue(0);
+            factory.bind(original);
+            assertThat(creations).hasValue(1);
+        }
+        assertThat(closes).hasValue(1);
+    }
+
+    @Test
+    void releasingADeletableOwnerPreservesTheOwnerThatKeepsItsTools() {
+        try (PolarisMcpClientFactory factory = factory()) {
+            Toolkit original =
+                    new Toolkit(ToolkitConfig.builder().allowToolDeletion(false).build());
+            factory.bind(original);
+            Toolkit deletable = new Toolkit();
+            deletable.registerAgentTool(original.getTool("lookup"));
+            factory.retain(deletable);
+
+            factory.release(original);
+            factory.release(deletable);
+            assertThat(deletable.getToolNames()).isEmpty();
+            assertLookup(original);
+            assertThat(closes).hasValue(0);
         }
         assertThat(closes).hasValue(1);
     }
