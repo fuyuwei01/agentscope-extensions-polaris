@@ -11,6 +11,7 @@ README:
 - [A2A 注册](#a2a-注册)
 - [Skill 用法](#skill-用法)
 - [MCP 发现](#mcp-发现)
+- [调用监控](#调用监控)
 - [如何构建](#如何构建)
 
 ## 介绍
@@ -238,6 +239,27 @@ agentscope:
 同一 Wrapper 的调用复用所选实例，实例失效后连接兼容副本。已经发送到旧实例的调用会保留旧连接，直到调用完成、报错或取消；显式关闭客户端或工厂会立即关闭连接。不同工具 Schema 或工具重名明确失败。已经发送的工具请求不自动重放。SDK 高级路由和逐次调用负载均衡不在首期。
 
 普通 Java、Spring Boot 客户端、Spring AI Polaris MCP Server 示例及真实北极星 E2E 入口见 [MCP 示例](agentscope-extensions-polaris-example/mcp/README.md)。
+
+## 调用监控
+
+默认关闭。开启后，Polaris Java SDK 汇总调用次数、结果和耗时，通过 Prometheus PushGateway 推送到北极星监控链路。`address` 是注册发现地址，不是指标接收地址。
+
+```yaml
+agentscope:
+  polaris:
+    address: 127.0.0.1:8091
+    call-reporting:
+      enabled: true
+      push-gateway-address: 127.0.0.1:9091
+```
+
+将 `push-gateway-address` 替换为实际指标网关地址（`host:port`）。不填时使用 SDK 配置，默认发现 `Polaris/polaris.pushgateway`。普通 Java 可以在创建 `PolarisContextManager` 前设置 `properties.getCallReporting().setEnabled(true)` 和 `setPushGatewayAddress(...)`；普通 Java MCP 和 A2A 客户端示例也支持环境变量 `POLARIS_CALL_REPORTING_ENABLED` 与 `POLARIS_PUSH_GATEWAY_ADDRESS`。
+
+- **MCP**：由 `PolarisMcpClientWrapper` 自动记录发往选中实例的工具调用，MCP `isError=true` 和调用异常都记为失败。
+- **远程子 Agent（A2A）**：用 `polarisAgentCardResolver.agentBuilder(agentName).build()` 创建客户端，而不是直接把 resolver 传给 `A2aAgent.builder()`。保留默认的单调用并发保护；指标使用该次调用选中的北极星注册实例，按 AgentScope 的 `PostCallEvent` / `ErrorEvent` 记录结果。
+- **范围**：不上传提示词、工具参数、回复正文或异常详情。没有选中实例的发现失败、客户端取消、进程内 `SubAgentTool` 和独立治理事件不在本次上报范围。A2A 协议任务状态未映射为 AgentScope 异常时，指标只反映 AgentScope 调用是否返回，不代表远端任务业务成功。
+
+PushGateway 新协议需要使用包含类型分组支持的 Polaris Java SDK：URL 分组标签 `callee_instance_type` 为 `mcp` 或 `agent`；MCP 正文的 `callee_method` 是登记的入口路径（SSE 模式下为 SSE 入口），`callee_tool` 是工具名。当前默认依赖仍使用旧协议，MCP 工具名仍在 `callee_method`；联调新版 SDK 时可用 `-Dpolaris-java.version=<SDK版本>` 覆盖。网关接收成功后，仍需在 Barad 验证工具可分别查询、A2A 归为 `agent`。
 
 ## 如何构建
 

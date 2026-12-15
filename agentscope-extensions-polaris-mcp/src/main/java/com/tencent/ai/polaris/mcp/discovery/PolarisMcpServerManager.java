@@ -17,6 +17,7 @@
 package com.tencent.ai.polaris.mcp.discovery;
 
 import com.tencent.ai.polaris.core.PolarisContextManager;
+import com.tencent.ai.polaris.core.PolarisContextManager.CallTarget;
 import com.tencent.ai.polaris.mcp.exception.PolarisMcpException;
 import com.tencent.ai.polaris.mcp.model.PolarisMcpEndpoint;
 import com.tencent.ai.polaris.mcp.model.PolarisMcpServiceKey;
@@ -27,7 +28,6 @@ import com.tencent.polaris.api.pojo.InstanceType;
 import com.tencent.polaris.api.pojo.RetStatus;
 import com.tencent.polaris.api.rpc.GetHealthyInstancesRequest;
 import com.tencent.polaris.api.rpc.InstancesResponse;
-import com.tencent.polaris.api.rpc.ServiceCallResult;
 import com.tencent.polaris.api.rpc.UnWatchServiceRequest;
 import com.tencent.polaris.api.rpc.WatchServiceRequest;
 
@@ -122,17 +122,11 @@ public class PolarisMcpServerManager implements AutoCloseable {
             String tool,
             long elapsedNanos,
             boolean success) {
-        ServiceCallResult result = new ServiceCallResult();
-        result.setNamespace(key.namespace());
-        result.setService(key.service());
-        result.setHost(endpoint.host());
-        result.setPort(endpoint.port());
-        result.setMethod(tool);
-        result.setDelay(TimeUnit.NANOSECONDS.toMillis(elapsedNanos));
-        result.setRetStatus(success ? RetStatus.RetSuccess : RetStatus.RetFail);
-        result.setInstanceType(InstanceType.MCP);
         try {
-            consumer.get().updateServiceCallResult(result);
+            PolarisContextManager.reportCall(consumer.get(),
+                    new CallTarget(key.namespace(), key.service(), endpoint.host(),
+                            endpoint.port(), InstanceType.MCP),
+                    endpoint.path(), tool, elapsedNanos, success ? RetStatus.RetSuccess : RetStatus.RetFail);
         } catch (RuntimeException e) {
             log.debug("MCP call reporting unavailable");
         }

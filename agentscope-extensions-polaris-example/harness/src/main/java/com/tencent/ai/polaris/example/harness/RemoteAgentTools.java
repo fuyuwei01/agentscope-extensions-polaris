@@ -16,6 +16,8 @@
 
 package com.tencent.ai.polaris.example.harness;
 
+import com.tencent.ai.polaris.a2a.discovery.PolarisAgentCardResolver;
+
 import io.agentscope.core.a2a.agent.A2aAgent;
 import io.agentscope.core.a2a.agent.card.AgentCardResolver;
 import io.agentscope.core.message.Msg;
@@ -53,8 +55,10 @@ public class RemoteAgentTools {
                         return Mono.error(
                                 new IllegalStateException("Polaris A2A discovery is disabled"));
                     // A separate A2aAgent gives each invocation its own conversational memory.
-                    A2aAgent agent =
-                            A2aAgent.builder().name(agentName).agentCardResolver(resolver).build();
+                    A2aAgent agent = (resolver instanceof PolarisAgentCardResolver polarisResolver
+                                    ? polarisResolver.agentBuilder(agentName)
+                                    : A2aAgent.builder().name(agentName).agentCardResolver(resolver))
+                            .build();
                     Msg message =
                             Msg.builder()
                                     .role(MsgRole.USER)

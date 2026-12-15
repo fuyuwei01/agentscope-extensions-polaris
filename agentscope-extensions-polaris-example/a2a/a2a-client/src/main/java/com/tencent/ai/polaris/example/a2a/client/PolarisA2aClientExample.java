@@ -18,8 +18,8 @@ package com.tencent.ai.polaris.example.a2a.client;
 
 import com.tencent.ai.polaris.a2a.discovery.PolarisAgentCardResolver;
 import com.tencent.ai.polaris.core.PolarisContextManager;
+import com.tencent.ai.polaris.core.PolarisServerProperties;
 import io.agentscope.core.a2a.agent.A2aAgent;
-import io.agentscope.core.a2a.agent.card.AgentCardResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,14 +46,14 @@ public class PolarisA2aClientExample {
         String polarisAddress = env("POLARIS_ADDRESS", "127.0.0.1:8091");
         String agentName = env("A2A_AGENT_NAME", "polaris-a2a-example-agent");
 
-        PolarisContextManager context = PolarisContextManager.fromAddress(polarisAddress);
+        PolarisServerProperties properties = new PolarisServerProperties(polarisAddress);
+        properties.getCallReporting().setEnabled(
+                Boolean.parseBoolean(env("POLARIS_CALL_REPORTING_ENABLED", "false")));
+        properties.getCallReporting().setPushGatewayAddress(System.getenv("POLARIS_PUSH_GATEWAY_ADDRESS"));
+        PolarisContextManager context = new PolarisContextManager(properties);
         try {
             // Discover the agent card from Polaris by agent name.
-            AgentCardResolver agentCardResolver = PolarisAgentCardResolver.builder(context).build();
-            A2aAgent agent = A2aAgent.builder()
-                    .name(agentName)
-                    .agentCardResolver(agentCardResolver)
-                    .build();
+            A2aAgent agent = new PolarisAgentCardResolver(context).agentBuilder(agentName).build();
 
             log.info("Talking to agent '{}' discovered via Polaris at {}", agentName, polarisAddress);
             new A2aAgentExampleRunner(agent).startExample();

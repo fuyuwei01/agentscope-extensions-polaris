@@ -17,12 +17,16 @@
 package com.tencent.ai.polaris.core;
 
 import static com.tencent.polaris.ai.factory.SkillAPIFactory.createSkillAPIByContext;
+import static com.tencent.polaris.api.config.global.StatReporterConfig.DEFAULT_REPORTER_PROMETHEUS;
 
 import com.tencent.polaris.ai.api.core.SkillAPI;
 import com.tencent.polaris.api.config.Configuration;
 import com.tencent.polaris.api.core.ConsumerAPI;
 import com.tencent.polaris.api.core.ProviderAPI;
 import com.tencent.polaris.api.exception.PolarisException;
+import com.tencent.polaris.api.pojo.InstanceType;
+import com.tencent.polaris.api.pojo.RetStatus;
+import com.tencent.polaris.api.rpc.ServiceCallResult;
 import com.tencent.polaris.client.api.SDKContext;
 import com.tencent.polaris.factory.ConfigAPIFactory;
 import com.tencent.polaris.factory.api.DiscoveryAPIFactory;
@@ -31,14 +35,18 @@ import com.tencent.polaris.factory.config.ConfigurationImpl;
 import com.tencent.polaris.factory.config.ai.AiConfigImpl;
 import com.tencent.polaris.factory.config.global.GlobalConfigImpl;
 import com.tencent.polaris.factory.config.global.ServerConnectorConfigImpl;
+import com.tencent.polaris.factory.config.global.StatReporterConfigImpl;
 import com.tencent.polaris.factory.config.provider.LosslessConfigImpl;
 import com.tencent.polaris.factory.config.skill.SkillConfigImpl;
 import com.tencent.polaris.factory.config.skill.SkillConnectorConfigImpl;
+import com.tencent.polaris.plugins.stat.prometheus.handler.PrometheusHandlerConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Lazily builds and holds a shared {@link SDKContext} plus the {@link ProviderAPI} and
@@ -56,11 +64,14 @@ public class PolarisContextManager implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(PolarisContextManager.class);
 
+    private static final Method CALL_TOOL_SETTER = findCallToolSetter();
+
     private final PolarisServerProperties properties;
     private final SDKContext sdkContext;
     private final ProviderAPI providerAPI;
     private final ConsumerAPI consumerAPI;
     private final SkillAPI skillAPI;
+    private final boolean callReportingEnabled;
 
     /**
      * Build a context from the discovery address (e.g. {@code "127.0.0.1:8091"}).
@@ -92,6 +103,7 @@ public class PolarisContextManager implements AutoCloseable {
         log.debug("Polaris server token configured: {}", hasToken(properties.getToken()));
 
         ConfigurationImpl config = buildConfiguration(properties);
+        this.callReportingEnabled = config.getGlobal().getStatReporter().isEnable();
 
         SDKContext initializedContext = null;
         ProviderAPI initializedProviderAPI = null;
@@ -133,13 +145,29 @@ public class PolarisContextManager implements AutoCloseable {
             ((ServerConnectorConfigImpl) globalConfig.getServerConnector()).setToken(token);
             log.debug("Applied Polaris server connector token");
         }
-        globalConfig.getStatReporter().setEnable(false);
+        configureCallReporting(globalConfig.getStatReporter(), properties.getCallReporting());
         applySkillConnectorAddresses(config, properties.skillAddressList());
         LosslessConfigImpl losslessConfig = (LosslessConfigImpl) config.getProvider().getLossless();
         losslessConfig.setEnable(false);
-        log.debug("Polaris SDK configuration built: addresses={}, skillAddresses={}, tokenConfigured={}, statReporter=false, lossless=false",
-                addresses, properties.skillAddressList(), hasToken(token));
+        log.debug("Polaris SDK configuration built: addresses={}, skillAddresses={}, tokenConfigured={}, statReporter={}, lossless=false",
+                addresses, properties.skillAddressList(), hasToken(token), globalConfig.getStatReporter().isEnable());
         return config;
+    }
+
+    private static void configureCallReporting(
+            StatReporterConfigImpl statReporter, PolarisServerProperties.CallReporting reporting) {
+        statReporter.setEnable(reporting.isEnabled());
+        if (!reporting.isEnabled()) {
+            return;
+        }
+        PrometheusHandlerConfig prometheus =
+                statReporter.getPluginConfig(DEFAULT_REPORTER_PROMETHEUS, PrometheusHandlerConfig.class);
+        prometheus.setType("push");
+        String gateway = reporting.getPushGatewayAddress();
+        if (gateway != null && !gateway.isBlank()) {
+            prometheus.setAddress(List.of(gateway.trim()));
+        }
+        statReporter.setPluginConfig(DEFAULT_REPORTER_PROMETHEUS, prometheus);
     }
 
     /**
@@ -222,6 +250,50 @@ public class PolarisContextManager implements AutoCloseable {
 
     public String getNamespace() {
         return properties.getNamespace();
+    }
+
+    public boolean isCallReportingEnabled() {
+        return callReportingEnabled;
+    }
+
+    public record CallTarget(String namespace, String service, String host, int port, InstanceType type) {
+    }
+
+    /** Records call metadata through Polaris' local SDK; a reporting failure does not fail the call. */
+    public static void reportCall(
+            ConsumerAPI consumer, CallTarget target, String operation, long elapsedNanos, RetStatus status) {
+        reportCall(consumer, target, operation, null, elapsedNanos, status);
+    }
+
+    /** Records an MCP operation with the registered endpoint path and a separate tool name when supported. */
+    public static void reportCall(
+            ConsumerAPI consumer, CallTarget target, String operation, String tool, long elapsedNanos,
+            RetStatus status) {
+        ServiceCallResult result = new ServiceCallResult();
+        result.setNamespace(target.namespace());
+        result.setService(target.service());
+        result.setHost(target.host());
+        result.setPort(target.port());
+        result.setInstanceType(target.type());
+        result.setMethod(tool != null && CALL_TOOL_SETTER == null ? tool : operation);
+        result.setDelay(TimeUnit.NANOSECONDS.toMillis(elapsedNanos));
+        result.setRetStatus(status);
+        try {
+            if (tool != null && CALL_TOOL_SETTER != null) {
+                CALL_TOOL_SETTER.invoke(result, tool);
+            }
+            consumer.updateServiceCallResult(result);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            log.debug("Polaris {} call reporting unavailable", target.type());
+        }
+    }
+
+    private static Method findCallToolSetter() {
+        try {
+            return ServiceCallResult.class.getMethod("setTool", String.class);
+        } catch (NoSuchMethodException | SecurityException e) {
+            return null;
+        }
     }
 
     @Override

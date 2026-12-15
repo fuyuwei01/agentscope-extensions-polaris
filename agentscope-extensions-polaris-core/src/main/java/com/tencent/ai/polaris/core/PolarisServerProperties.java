@@ -43,6 +43,7 @@ public class PolarisServerProperties {
     private String skillAddress;
     private String namespace = DEFAULT_NAMESPACE;
     private String token;
+    private final CallReporting callReporting = new CallReporting();
 
     public PolarisServerProperties() {
     }
@@ -95,6 +96,32 @@ public class PolarisServerProperties {
 
     public void setToken(String token) {
         this.token = token;
+    }
+
+    public CallReporting getCallReporting() {
+        return callReporting;
+    }
+
+    public static class CallReporting {
+
+        private boolean enabled;
+        private String pushGatewayAddress;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getPushGatewayAddress() {
+            return pushGatewayAddress;
+        }
+
+        public void setPushGatewayAddress(String pushGatewayAddress) {
+            this.pushGatewayAddress = pushGatewayAddress;
+        }
     }
 
     /**

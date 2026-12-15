@@ -18,19 +18,33 @@ package com.tencent.ai.polaris.a2a.discovery;
 
 import com.tencent.ai.polaris.a2a.exception.AgentCardNotFoundException;
 import com.tencent.ai.polaris.a2a.util.AgentCardCodec;
+import io.a2a.client.http.A2AHttpClient;
+import io.a2a.client.http.A2AHttpResponse;
+import io.a2a.client.transport.jsonrpc.JSONRPCTransport;
+import io.a2a.client.transport.jsonrpc.JSONRPCTransportConfig;
 import io.a2a.spec.AgentCapabilities;
 import io.a2a.spec.AgentCard;
+import io.agentscope.core.a2a.agent.A2aAgentConfig;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.message.TextBlock;
 import com.tencent.polaris.api.core.ConsumerAPI;
 import com.tencent.polaris.api.exception.ErrorCode;
 import com.tencent.polaris.api.exception.PolarisException;
 import com.tencent.polaris.api.pojo.Instance;
+import com.tencent.polaris.api.pojo.InstanceType;
+import com.tencent.polaris.api.pojo.RetStatus;
 import com.tencent.polaris.api.rpc.GetHealthyInstancesRequest;
 import com.tencent.polaris.api.rpc.InstancesResponse;
+import com.tencent.polaris.api.rpc.ServiceCallResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -38,10 +52,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -221,5 +239,92 @@ class PolarisAgentCardResolverTest {
                 .thenThrow(new PolarisException(ErrorCode.API_INVALID_ARGUMENT, "server down"));
 
         assertThrows(IllegalStateException.class, () -> resolver().getAgentCard("down"));
+    }
+
+    @Test
+    void agentBuilderReportsToTheInstanceUsedByEachCall() throws Exception {
+        String service = "worker";
+        String firstUrl = "http://10.0.0.1:8080/";
+        String secondUrl = "http://10.0.0.2:8080/";
+        Instance first = buildInstance("10.0.0.1", 1,
+                Map.of("ai-agent-card", AgentCardCodec.toJson(buildCard(service, "1.0.0", firstUrl))));
+        Instance second = buildInstance("10.0.0.2", 1,
+                Map.of("ai-agent-card", AgentCardCodec.toJson(buildCard(service, "1.0.0", secondUrl))));
+        var firstResponse = responseWith(first);
+        var secondResponse = responseWith(second);
+        when(consumerAPI.getHealthyInstances(any(GetHealthyInstancesRequest.class)))
+                .thenReturn(firstResponse, firstResponse, secondResponse);
+        var resolver = new PolarisAgentCardResolver(consumerAPI, NAMESPACE, true);
+        var request = mockPostRequest();
+        when(request.post()).thenAnswer(invocation -> {
+            assertEquals(secondUrl, resolver.getAgentCard(service).url());
+            return messageResponse();
+        }).thenThrow(new IOException("transport failed"));
+        var agent = resolver.agentBuilder(service).a2aAgentConfig(configWith(request)).build();
+        verify(consumerAPI, never()).updateServiceCallResult(any());
+
+        assertEquals("reply", agent.call(List.of(question())).block(Duration.ofSeconds(5)).getTextContent());
+        assertThrows(RuntimeException.class, () -> agent.call(List.of(question())).block(Duration.ofSeconds(5)));
+
+        var reports = ArgumentCaptor.forClass(ServiceCallResult.class);
+        verify(consumerAPI, times(2)).updateServiceCallResult(reports.capture());
+        var success = reports.getAllValues().get(0);
+        assertEquals(RetStatus.RetSuccess, success.getRetStatus());
+        assertEquals(InstanceType.A2A, success.getInstanceType());
+        assertEquals("10.0.0.1", success.getHost());
+        assertEquals(1, success.getPort());
+        assertEquals(NAMESPACE, success.getNamespace());
+        assertEquals(service, success.getService());
+        assertEquals("call", success.getMethod());
+        assertTrue(success.getDelay() >= 0);
+        var failure = reports.getAllValues().get(1);
+        assertEquals(RetStatus.RetFail, failure.getRetStatus());
+        assertEquals("10.0.0.2", failure.getHost());
+    }
+
+    @Test
+    void agentBuilderPreservesTheReplyWhenReportingFails() throws Exception {
+        String service = "worker";
+        Instance instance = buildInstance("10.0.0.1", 1,
+                Map.of("ai-agent-card", AgentCardCodec.toJson(buildCard(service))));
+        doReturn(responseWith(instance)).when(consumerAPI).getHealthyInstances(any());
+        doThrow(new IllegalStateException("reporter failed")).when(consumerAPI).updateServiceCallResult(any());
+        var request = mockPostRequest();
+        doReturn(messageResponse()).when(request).post();
+        var agent = new PolarisAgentCardResolver(consumerAPI, NAMESPACE, true)
+                .agentBuilder(service).a2aAgentConfig(configWith(request)).build();
+
+        assertEquals("reply", agent.call(List.of(question())).block(Duration.ofSeconds(5)).getTextContent());
+        verify(consumerAPI).updateServiceCallResult(any());
+    }
+
+    private static A2AHttpClient.PostBuilder mockPostRequest() {
+        var request = mock(A2AHttpClient.PostBuilder.class);
+        lenient().when(request.url(anyString())).thenReturn(request);
+        lenient().when(request.addHeader(anyString(), anyString())).thenReturn(request);
+        lenient().when(request.addHeaders(any())).thenReturn(request);
+        lenient().when(request.body(anyString())).thenReturn(request);
+        return request;
+    }
+
+    private static A2aAgentConfig configWith(A2AHttpClient.PostBuilder request) {
+        var httpClient = mock(A2AHttpClient.class);
+        when(httpClient.createPost()).thenReturn(request);
+        return A2aAgentConfig.builder()
+                .withTransport(JSONRPCTransport.class, new JSONRPCTransportConfig(httpClient)).build();
+    }
+
+    private static A2AHttpResponse messageResponse() {
+        var response = mock(A2AHttpResponse.class);
+        when(response.success()).thenReturn(true);
+        when(response.body()).thenReturn("""
+                {"jsonrpc":"2.0","id":1,"result":{"kind":"message","role":"agent",
+                "messageId":"reply-1","parts":[{"kind":"text","text":"reply"}]}}
+                """);
+        return response;
+    }
+
+    private static Msg question() {
+        return Msg.builder().role(MsgRole.USER).content(TextBlock.builder().text("question").build()).build();
     }
 }

@@ -262,6 +262,8 @@ class AgentscopePolarisAutoConfigurationTest {
                         "agentscope.polaris.skill-address=10.0.0.1:8094",
                         "agentscope.polaris.namespace=prod",
                         "agentscope.polaris.token=secret",
+                        "agentscope.polaris.call-reporting.enabled=true",
+                        "agentscope.polaris.call-reporting.push-gateway-address=10.0.0.3:9091",
                         "agentscope.polaris.a2a.enabled=true",
                         "agentscope.polaris.a2a.registry.ttl=10",
                         "agentscope.polaris.a2a.registry.port=18080")
@@ -272,6 +274,8 @@ class AgentscopePolarisAutoConfigurationTest {
                     assertThat(polarisProps.getSkillAddress()).isEqualTo("10.0.0.1:8094");
                     assertThat(polarisProps.getNamespace()).isEqualTo("prod");
                     assertThat(polarisProps.getToken()).isEqualTo("secret");
+                    assertThat(polarisProps.getCallReporting().isEnabled()).isTrue();
+                    assertThat(polarisProps.getCallReporting().getPushGatewayAddress()).isEqualTo("10.0.0.3:9091");
 
                     AgentScopeA2aPolarisProperties a2aProps =
                             context.getBean(AgentScopeA2aPolarisProperties.class);

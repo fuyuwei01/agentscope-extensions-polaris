@@ -39,6 +39,9 @@ public final class PolarisMcpClientExample {
         PolarisServerProperties properties = new PolarisServerProperties(address);
         properties.setNamespace(namespace);
         properties.setToken(env("POLARIS_TOKEN", ""));
+        properties.getCallReporting().setEnabled(
+                Boolean.parseBoolean(env("POLARIS_CALL_REPORTING_ENABLED", "false")));
+        properties.getCallReporting().setPushGatewayAddress(System.getenv("POLARIS_PUSH_GATEWAY_ADDRESS"));
         try (PolarisContextManager context = new PolarisContextManager(properties);
                 PolarisMcpServerManager manager = new PolarisMcpServerManager(context);
                 PolarisMcpClientWrapper client =

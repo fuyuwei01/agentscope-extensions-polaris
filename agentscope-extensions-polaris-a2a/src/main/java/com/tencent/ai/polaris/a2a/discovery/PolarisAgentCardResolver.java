@@ -20,15 +20,25 @@ import com.tencent.ai.polaris.a2a.constant.PolarisA2aConstants;
 import com.tencent.ai.polaris.a2a.exception.AgentCardNotFoundException;
 import com.tencent.ai.polaris.a2a.util.AgentCardCodec;
 import com.tencent.ai.polaris.core.PolarisContextManager;
+import com.tencent.ai.polaris.core.PolarisContextManager.CallTarget;
 import io.a2a.spec.AgentCard;
+import io.agentscope.core.a2a.agent.A2aAgent;
 import io.agentscope.core.a2a.agent.card.AgentCardResolver;
+import io.agentscope.core.hook.ErrorEvent;
+import io.agentscope.core.hook.Hook;
+import io.agentscope.core.hook.HookEvent;
+import io.agentscope.core.hook.PostCallEvent;
+import io.agentscope.core.hook.PreCallEvent;
 import com.tencent.polaris.api.core.ConsumerAPI;
 import com.tencent.polaris.api.exception.PolarisException;
 import com.tencent.polaris.api.pojo.Instance;
+import com.tencent.polaris.api.pojo.InstanceType;
+import com.tencent.polaris.api.pojo.RetStatus;
 import com.tencent.polaris.api.rpc.GetHealthyInstancesRequest;
 import com.tencent.polaris.api.rpc.InstancesResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import reactor.core.publisher.Mono;
 
 import java.util.Map;
 import java.util.Objects;
@@ -66,6 +76,7 @@ public class PolarisAgentCardResolver implements AgentCardResolver, AutoCloseabl
 
     private final ConsumerAPI consumerAPI;
     private final String namespace;
+    private final boolean callReportingEnabled;
     private final ConcurrentHashMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
     /**
@@ -74,12 +85,17 @@ public class PolarisAgentCardResolver implements AgentCardResolver, AutoCloseabl
      * @param context shared SDK context (namespace + {@link ConsumerAPI})
      */
     public PolarisAgentCardResolver(PolarisContextManager context) {
-        this(context.consumerAPI(), context.getNamespace());
+        this(context.consumerAPI(), context.getNamespace(), context.isCallReportingEnabled());
     }
 
     PolarisAgentCardResolver(ConsumerAPI consumerAPI, String namespace) {
+        this(consumerAPI, namespace, false);
+    }
+
+    PolarisAgentCardResolver(ConsumerAPI consumerAPI, String namespace, boolean callReportingEnabled) {
         this.consumerAPI = Objects.requireNonNull(consumerAPI, "consumerAPI");
         this.namespace = Objects.requireNonNull(namespace, "namespace");
+        this.callReportingEnabled = callReportingEnabled;
     }
 
     /**
@@ -93,6 +109,23 @@ public class PolarisAgentCardResolver implements AgentCardResolver, AutoCloseabl
      */
     @Override
     public AgentCard getAgentCard(String agentName) {
+        return resolve(agentName).card();
+    }
+
+    /**
+     * Builds a Polaris-discovered A2A client with call reporting when enabled on the shared context.
+     * Use one builder per agent and retain the default single-in-flight-call guard.
+     */
+    public A2aAgent.Builder agentBuilder(String agentName) {
+        A2aAgent.Builder builder = A2aAgent.builder().name(agentName);
+        if (!callReportingEnabled) {
+            return builder.agentCardResolver(this);
+        }
+        CallObserver observer = new CallObserver();
+        return builder.agentCardResolver(observer).hook(observer);
+    }
+
+    private CacheEntry resolve(String agentName) {
         Objects.requireNonNull(agentName, "agentName");
         CacheEntry current = cache.get(agentName);
         Instance[] instances;
@@ -102,7 +135,7 @@ public class PolarisAgentCardResolver implements AgentCardResolver, AutoCloseabl
             if (current != null) {
                 log.warn("Failed to refresh instances for agent '{}'; keeping instance {}:{}: {}",
                         agentName, current.host(), current.port(), e.getMessage());
-                return current.card();
+                return current;
             }
             throw new IllegalStateException(
                     "Failed to discover agent '" + agentName + "' from polaris: " + e.getMessage(), e);
@@ -111,7 +144,7 @@ public class PolarisAgentCardResolver implements AgentCardResolver, AutoCloseabl
         if (sticky != null) {
             CacheEntry refreshed = new CacheEntry(sticky.card(), current.host(), current.port());
             cache.put(agentName, refreshed);
-            return refreshed.card();
+            return refreshed;
         }
         DecodedInstance picked = pickFirstUsable(instances, agentName);
         if (picked == null) {
@@ -126,7 +159,7 @@ public class PolarisAgentCardResolver implements AgentCardResolver, AutoCloseabl
                     agentName, next.host(), next.port());
         }
         cache.put(agentName, next);
-        return next.card();
+        return next;
     }
 
     private Instance[] loadHealthyInstances(String agentName) throws PolarisException {
@@ -223,5 +256,47 @@ public class PolarisAgentCardResolver implements AgentCardResolver, AutoCloseabl
     }
 
     private record DecodedInstance(Instance instance, AgentCard card) {
+    }
+
+    private final class CallObserver implements Hook, AgentCardResolver {
+
+        private Long started;
+        private CacheEntry target;
+
+        @Override
+        public synchronized AgentCard getAgentCard(String agentName) {
+            if (started == null) {
+                return PolarisAgentCardResolver.this.getAgentCard(agentName);
+            }
+            if (target == null) {
+                target = resolve(agentName);
+            }
+            return target.card();
+        }
+
+        @Override
+        public synchronized <T extends HookEvent> Mono<T> onEvent(T event) {
+            if (event instanceof PreCallEvent) {
+                started = System.nanoTime();
+                target = null;
+            } else if (event instanceof PostCallEvent || event instanceof ErrorEvent) {
+                CacheEntry completed = target;
+                target = null;
+                if (completed != null) {
+                    PolarisContextManager.reportCall(consumerAPI,
+                            new CallTarget(namespace, event.getAgent().getName(),
+                                    completed.host(), completed.port(), InstanceType.A2A),
+                            "call", System.nanoTime() - started,
+                            event instanceof PostCallEvent ? RetStatus.RetSuccess : RetStatus.RetFail);
+                }
+                started = null;
+            }
+            return Mono.just(event);
+        }
+
+        @Override
+        public int priority() {
+            return 499;
+        }
     }
 }

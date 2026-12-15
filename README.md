@@ -11,6 +11,7 @@ README:
 - [A2A Registration](#a2a-registration)
 - [Skill Usage](#skill-usage)
 - [MCP Discovery](#mcp-discovery)
+- [Call Monitoring](#call-monitoring)
 - [How to Build](#how-to-build)
 
 ## Introduction
@@ -247,6 +248,27 @@ With `ToolkitConfig.allowToolDeletion(false)`, `release()` preserves ownership w
 Calls reuse the selected instance. An unavailable instance triggers a new connection to a replica with compatible tool definitions. Calls already sent to the old instance keep its connection until completion, error or cancellation; explicit client or factory shutdown closes it immediately. Conflicting tool names fail binding. Sent tool calls are never replayed automatically. Advanced Polaris routing and per-call balancing are outside this initial implementation.
 
 See the [MCP examples](agentscope-extensions-polaris-example/mcp/README.md) for Java and Spring Boot clients, a Spring AI Polaris MCP Server, and an opt-in E2E test against a real Polaris registry.
+
+## Call Monitoring
+
+Disabled by default. When enabled, the Polaris Java SDK aggregates call counts, outcomes, and latency and sends the metrics to a Prometheus PushGateway. The Polaris discovery address is not the metrics endpoint.
+
+```yaml
+agentscope:
+  polaris:
+    address: 127.0.0.1:8091
+    call-reporting:
+      enabled: true
+      push-gateway-address: 127.0.0.1:9091
+```
+
+Set the gateway to your deployment's `host:port`. If omitted, the SDK uses its configured gateway, defaulting to discovery of `Polaris/polaris.pushgateway`. In plain Java, configure `properties.getCallReporting()` before creating `PolarisContextManager`. The plain Java MCP and A2A client examples accept `POLARIS_CALL_REPORTING_ENABLED` and `POLARIS_PUSH_GATEWAY_ADDRESS`.
+
+The new PushGateway format requires a Polaris Java SDK with typed grouping support. The URL grouping label `callee_instance_type` is `mcp` or `agent`. For MCP calls, the body carries the registered entry path (`callee_method`) and tool name (`callee_tool`) separately. The default SDK still uses the legacy format, with the MCP tool name in `callee_method`. To test a newer SDK, override `-Dpolaris-java.version=<SDK version>`. A successful push does not confirm ingestion in Barad.
+
+- **MCP**: `PolarisMcpClientWrapper` records calls to the selected instance automatically, including `isError=true` tool replies and invocation errors.
+- **Remote sub-agents (A2A)**: use `polarisAgentCardResolver.agentBuilder(agentName).build()` instead of passing the resolver directly to `A2aAgent.builder()`. Keep the default single-in-flight-call guard. A2A reports the selected Polaris registry instance and the outcome observed by AgentScope's `PostCallEvent` or `ErrorEvent`.
+- **Scope**: metrics do not include prompts, arguments, replies, or exception details. Discovery failures before instance selection, client cancellation, in-process `SubAgentTool` calls, and separate governance events are not reported. A protocol task failure that AgentScope returns as a normal response is not a client call failure.
 
 ## How to Build
 

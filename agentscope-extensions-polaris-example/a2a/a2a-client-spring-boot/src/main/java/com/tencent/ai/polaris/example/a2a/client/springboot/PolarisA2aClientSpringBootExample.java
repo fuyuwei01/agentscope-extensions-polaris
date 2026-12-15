@@ -16,6 +16,7 @@
 
 package com.tencent.ai.polaris.example.a2a.client.springboot;
 
+import com.tencent.ai.polaris.a2a.discovery.PolarisAgentCardResolver;
 import com.tencent.ai.polaris.example.a2a.client.A2aAgentExampleRunner;
 import io.agentscope.core.a2a.agent.A2aAgent;
 import io.agentscope.core.a2a.agent.card.AgentCardResolver;
@@ -46,6 +47,9 @@ public class PolarisA2aClientSpringBootExample {
     A2aAgent a2aAgent(
             AgentCardResolver agentCardResolver,
             @Value("${polaris.demo.discovery.agent-name}") String agentName) {
+        if (agentCardResolver instanceof PolarisAgentCardResolver polarisResolver) {
+            return polarisResolver.agentBuilder(agentName).build();
+        }
         return A2aAgent.builder()
                 .name(agentName)
                 .agentCardResolver(agentCardResolver)

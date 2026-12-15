@@ -31,9 +31,12 @@ import com.tencent.polaris.api.listener.ServiceListener;
 import com.tencent.polaris.api.pojo.DefaultInstance;
 import com.tencent.polaris.api.pojo.DefaultServiceInstances;
 import com.tencent.polaris.api.pojo.Instance;
+import com.tencent.polaris.api.pojo.InstanceType;
+import com.tencent.polaris.api.pojo.RetStatus;
 import com.tencent.polaris.api.pojo.ServiceChangeEvent;
 import com.tencent.polaris.api.pojo.ServiceKey;
 import com.tencent.polaris.api.rpc.InstancesResponse;
+import com.tencent.polaris.api.rpc.ServiceCallResult;
 import com.tencent.polaris.api.rpc.UnWatchServiceRequest;
 import com.tencent.polaris.api.rpc.WatchServiceRequest;
 
@@ -50,6 +53,7 @@ import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -839,6 +843,50 @@ class PolarisMcpDiscoveryTest {
                 assertFalse(client.isInitialized());
                 assertNull(client.getSelectedEndpoint());
                 assertEquals("no-client".equals(failure) ? 0 : 1, fake.closes.get());
+            }
+        }
+    }
+
+    @Test
+    void reportsMcpProtocolResultSeparatelyFromTransportFailure() throws Exception {
+        Registry registry = new Registry(instance("a", "mcp-streamable-http", null));
+        FakeClient fake = new FakeClient(List.of(TOOL)) {
+            @Override
+            public Mono<McpSchema.CallToolResult> callTool(String name, Map<String, Object> args) {
+                return switch (calls.getAndIncrement()) {
+                    case 0 -> Mono.just(McpSchema.CallToolResult.builder().isError(false).build());
+                    case 1 -> Mono.just(McpSchema.CallToolResult.builder().isError(true).build());
+                    default -> Mono.error(new IllegalStateException("connection lost"));
+                };
+            }
+        };
+        try (var manager = new PolarisMcpServerManager(registry.consumer, "default");
+                var client = PolarisMcpClientBuilder.create("tools", manager)
+                        .clientFactory(endpoint -> fake)
+                        .build()) {
+            assertFalse(client.callTool("lookup", Map.of()).block(WAIT).isError());
+            assertTrue(client.callTool("lookup", Map.of()).block(WAIT).isError());
+            assertEquals("a", client.getSelectedEndpoint().id());
+            assertThrows(IllegalStateException.class, () -> client.callTool("lookup", Map.of()).block(WAIT));
+            var reports = ArgumentCaptor.forClass(ServiceCallResult.class);
+            verify(registry.consumer, times(3)).updateServiceCallResult(reports.capture());
+            assertEquals(List.of(RetStatus.RetSuccess, RetStatus.RetFail, RetStatus.RetFail),
+                    reports.getAllValues().stream().map(ServiceCallResult::getRetStatus).toList());
+            var toolGetter = Arrays.stream(ServiceCallResult.class.getMethods())
+                    .filter(method -> method.getName().equals("getTool") && method.getParameterCount() == 0)
+                    .findFirst();
+            for (ServiceCallResult result : reports.getAllValues()) {
+                assertEquals(InstanceType.MCP, result.getInstanceType());
+                assertEquals("default", result.getNamespace());
+                assertEquals("tools", result.getService());
+                if (toolGetter.isPresent()) {
+                    assertEquals("/mcp", result.getMethod());
+                    assertEquals("lookup", toolGetter.get().invoke(result));
+                } else {
+                    assertEquals("lookup", result.getMethod());
+                }
+                assertEquals(18001, result.getPort());
+                assertTrue(result.getDelay() >= 0);
             }
         }
     }
