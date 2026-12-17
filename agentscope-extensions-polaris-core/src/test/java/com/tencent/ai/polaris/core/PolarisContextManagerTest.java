@@ -16,6 +16,7 @@
 
 package com.tencent.ai.polaris.core;
 
+import com.tencent.ai.polaris.core.PolarisServerProperties.CallReporting.Mode;
 import com.tencent.polaris.ai.api.core.SkillAPI;
 import com.tencent.polaris.ai.factory.SkillAPIFactory;
 import com.tencent.polaris.api.core.ConsumerAPI;
@@ -34,8 +35,15 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -100,6 +108,70 @@ class PolarisContextManagerTest {
         assertEquals("push", prometheus.getType());
         assertEquals("Polaris", prometheus.getNamespace());
         assertEquals("polaris.pushgateway", prometheus.getService());
+    }
+
+    @Test
+    void buildConfiguration_rejectsInvalidPullPort() {
+        var properties = new PolarisServerProperties();
+        properties.getCallReporting().setEnabled(true);
+        properties.getCallReporting().setMode(Mode.PULL);
+        properties.getCallReporting().setPullPort(0);
+
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> PolarisContextManager.buildConfiguration(properties));
+        assertTrue(error.getMessage().contains("call-reporting.pull-port"));
+    }
+
+    @Test
+    void exposesCallMetricsForPrometheusToScrape() throws Exception {
+        int port;
+        try (var socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            port = socket.getLocalPort();
+        }
+        var properties = new PolarisServerProperties("127.0.0.1:" + port);
+        var reporting = properties.getCallReporting();
+        reporting.setEnabled(true);
+        reporting.setMode(Mode.PULL);
+        reporting.setPullPort(port);
+        reporting.setPushGatewayAddress("127.0.0.1:9091");
+        var config = PolarisContextManager.buildConfiguration(properties);
+        config.getGlobal().getAPI().setBindIP("127.0.0.1");
+        config.getGlobal().getAPI().setReportEnable(false);
+        var prometheus = config.getGlobal().getStatReporter().getPluginConfig("prometheus", PrometheusHandlerConfig.class);
+        assertEquals("pull", prometheus.getType());
+        assertFalse(List.of("127.0.0.1:9091").equals(prometheus.getAddress()));
+        assertEquals("127.0.0.1", config.getGlobal().getAdmin().getHost());
+
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/metrics"))
+                .timeout(Duration.ofSeconds(2)).build();
+        var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+        try (var sdk = SDKContext.initContextByConfig(config);
+                var consumer = DiscoveryAPIFactory.createConsumerAPIByContext(sdk)) {
+            PolarisContextManager.reportCall(consumer,
+                    new PolarisContextManager.CallTarget("default", "tools", "127.0.0.1", 8080,
+                            InstanceType.MCP), "/mcp", "lookup", 8_000_000L, RetStatus.RetSuccess);
+
+            String metrics = scrapeCallMetrics(client, request);
+            assertTrue(metrics.contains("upstream_rq_total{"), metrics);
+            assertTrue(metrics.contains("callee_instance_type=\"mcp\""), metrics);
+            assertTrue(metrics.contains("callee_service=\"tools\""), metrics);
+            assertTrue(metrics.contains("callee_result=\"success\""), metrics);
+        }
+    }
+
+    private static String scrapeCallMetrics(HttpClient client, HttpRequest request) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(40);
+        String body;
+        do {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+            body = response.body();
+            if (body.contains("callee_service=\"tools\"")) {
+                break;
+            }
+            Thread.sleep(500);
+        } while (System.nanoTime() < deadline);
+        return body;
     }
 
     @Test

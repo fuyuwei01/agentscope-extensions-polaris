@@ -145,7 +145,7 @@ public class PolarisContextManager implements AutoCloseable {
             ((ServerConnectorConfigImpl) globalConfig.getServerConnector()).setToken(token);
             log.debug("Applied Polaris server connector token");
         }
-        configureCallReporting(globalConfig.getStatReporter(), properties.getCallReporting());
+        configureCallReporting(globalConfig, properties.getCallReporting());
         applySkillConnectorAddresses(config, properties.skillAddressList());
         LosslessConfigImpl losslessConfig = (LosslessConfigImpl) config.getProvider().getLossless();
         losslessConfig.setEnable(false);
@@ -155,17 +155,36 @@ public class PolarisContextManager implements AutoCloseable {
     }
 
     private static void configureCallReporting(
-            StatReporterConfigImpl statReporter, PolarisServerProperties.CallReporting reporting) {
+            GlobalConfigImpl globalConfig, PolarisServerProperties.CallReporting reporting) {
+        StatReporterConfigImpl statReporter = globalConfig.getStatReporter();
         statReporter.setEnable(reporting.isEnabled());
         if (!reporting.isEnabled()) {
             return;
         }
         PrometheusHandlerConfig prometheus =
                 statReporter.getPluginConfig(DEFAULT_REPORTER_PROMETHEUS, PrometheusHandlerConfig.class);
-        prometheus.setType("push");
-        String gateway = reporting.getPushGatewayAddress();
-        if (gateway != null && !gateway.isBlank()) {
-            prometheus.setAddress(List.of(gateway.trim()));
+        switch (Objects.requireNonNull(reporting.getMode(), "call-reporting.mode")) {
+            case PUSH -> {
+                prometheus.setType("push");
+                String gateway = reporting.getPushGatewayAddress();
+                if (gateway != null && !gateway.isBlank()) {
+                    prometheus.setAddress(List.of(gateway.trim()));
+                }
+            }
+            case PULL -> {
+                String host = reporting.getPullHost();
+                int port = reporting.getPullPort();
+                if (host == null || host.isBlank()) {
+                    throw new IllegalArgumentException("call-reporting.pull-host must not be blank");
+                }
+                if (port < 1 || port > 65535) {
+                    throw new IllegalArgumentException("call-reporting.pull-port must be between 1 and 65535");
+                }
+                globalConfig.getAdmin().setHost(host.trim());
+                globalConfig.getAdmin().setPort(port);
+                prometheus.setType("pull");
+                prometheus.setPath("/metrics");
+            }
         }
         statReporter.setPluginConfig(DEFAULT_REPORTER_PROMETHEUS, prometheus);
     }

@@ -104,8 +104,16 @@ public class PolarisServerProperties {
 
     public static class CallReporting {
 
+        public enum Mode {
+            PUSH,
+            PULL
+        }
+
         private boolean enabled;
+        private Mode mode = Mode.PUSH;
         private String pushGatewayAddress;
+        private String pullHost = "127.0.0.1";
+        private int pullPort = 28080;
 
         public boolean isEnabled() {
             return enabled;
@@ -115,12 +123,36 @@ public class PolarisServerProperties {
             this.enabled = enabled;
         }
 
+        public Mode getMode() {
+            return mode;
+        }
+
+        public void setMode(Mode mode) {
+            this.mode = mode;
+        }
+
         public String getPushGatewayAddress() {
             return pushGatewayAddress;
         }
 
         public void setPushGatewayAddress(String pushGatewayAddress) {
             this.pushGatewayAddress = pushGatewayAddress;
+        }
+
+        public String getPullHost() {
+            return pullHost;
+        }
+
+        public void setPullHost(String pullHost) {
+            this.pullHost = pullHost;
+        }
+
+        public int getPullPort() {
+            return pullPort;
+        }
+
+        public void setPullPort(int pullPort) {
+            this.pullPort = pullPort;
         }
     }
 

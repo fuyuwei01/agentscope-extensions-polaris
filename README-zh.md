@@ -242,7 +242,7 @@ agentscope:
 
 ## 调用监控
 
-默认关闭。开启后，Polaris Java SDK 汇总调用次数、结果和耗时，通过 Prometheus PushGateway 推送到北极星监控链路。`address` 是注册发现地址，不是指标接收地址。
+默认关闭。开启后，Polaris Java SDK 汇总调用次数、结果和耗时。`call-reporting.mode` 在应用启动时选择采集方式：`push`（默认）主动推送到 PushGateway，`pull` 则暴露 HTTP 端点供 Prometheus 定期抓取。两种模式不会同时启用。`address` 仍是北极星注册发现地址。
 
 ```yaml
 agentscope:
@@ -250,10 +250,25 @@ agentscope:
     address: 127.0.0.1:8091
     call-reporting:
       enabled: true
+      mode: push
       push-gateway-address: 127.0.0.1:9091
 ```
 
 将 `push-gateway-address` 替换为实际指标网关地址（`host:port`）。不填时使用 SDK 配置，默认发现 `Polaris/polaris.pushgateway`。普通 Java 可以在创建 `PolarisContextManager` 前设置 `properties.getCallReporting().setEnabled(true)` 和 `setPushGatewayAddress(...)`；普通 Java MCP 和 A2A 客户端示例也支持环境变量 `POLARIS_CALL_REPORTING_ENABLED` 与 `POLARIS_PUSH_GATEWAY_ADDRESS`。
+
+**拉取模式**：改用以下配置，并在 Prometheus 添加该应用实例为抓取目标，路径为 `/metrics`。无需配置 PushGateway。
+
+```yaml
+agentscope:
+  polaris:
+    call-reporting:
+      enabled: true
+      mode: pull
+      pull-host: 127.0.0.1
+      pull-port: 28080
+```
+
+`pull-host` 和 `pull-port` 是 Polaris SDK 的 Admin 监听地址，以上为默认值。本机采集可直接用 `http://127.0.0.1:28080/metrics`；远程采集需绑定采集器可访问的地址，并限制入站访问。普通 Java 在创建上下文前调用 `properties.getCallReporting().setMode(PolarisServerProperties.CallReporting.Mode.PULL)`，按需调用 `setPullHost(...)` 和 `setPullPort(...)`。拉取使用 SDK 原有的指标标签；Barad 的 URL 类型分组和独立 `callee_tool` 标签目前仅用于推送。
 
 - **MCP**：由 `PolarisMcpClientWrapper` 自动记录发往选中实例的工具调用，MCP `isError=true` 和调用异常都记为失败。
 - **远程子 Agent（A2A）**：用 `polarisAgentCardResolver.agentBuilder(agentName).build()` 创建客户端，而不是直接把 resolver 传给 `A2aAgent.builder()`。保留默认的单调用并发保护；指标使用该次调用选中的北极星注册实例，按 AgentScope 的 `PostCallEvent` / `ErrorEvent` 记录结果。

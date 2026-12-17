@@ -254,6 +254,24 @@ class AgentscopePolarisAutoConfigurationTest {
     }
 
     @Test
+    void shouldBindPullModeAndEndpoint() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(PropertiesOnlyConfig.class)
+                .withPropertyValues(
+                        "agentscope.polaris.call-reporting.enabled=true",
+                        "agentscope.polaris.call-reporting.mode=pull",
+                        "agentscope.polaris.call-reporting.pull-host=0.0.0.0",
+                        "agentscope.polaris.call-reporting.pull-port=29080")
+                .run(context -> {
+                    var reporting = context.getBean(AgentScopePolarisProperties.class).getCallReporting();
+                    assertThat(reporting.isEnabled()).isTrue();
+                    assertThat(reporting.getMode().name()).isEqualTo("PULL");
+                    assertThat(reporting.getPullHost()).isEqualTo("0.0.0.0");
+                    assertThat(reporting.getPullPort()).isEqualTo(29080);
+                });
+    }
+
+    @Test
     void shouldBindPropertiesFromPrefix() {
         new ApplicationContextRunner()
                 .withUserConfiguration(PropertiesOnlyConfig.class)
@@ -275,6 +293,7 @@ class AgentscopePolarisAutoConfigurationTest {
                     assertThat(polarisProps.getNamespace()).isEqualTo("prod");
                     assertThat(polarisProps.getToken()).isEqualTo("secret");
                     assertThat(polarisProps.getCallReporting().isEnabled()).isTrue();
+                    assertThat(polarisProps.getCallReporting().getMode().name()).isEqualTo("PUSH");
                     assertThat(polarisProps.getCallReporting().getPushGatewayAddress()).isEqualTo("10.0.0.3:9091");
 
                     AgentScopeA2aPolarisProperties a2aProps =

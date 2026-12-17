@@ -34,6 +34,8 @@ import com.tencent.polaris.api.plugin.skill.SkillVersionInfo;
 import com.tencent.polaris.api.pojo.DefaultInstance;
 import com.tencent.polaris.api.pojo.DefaultServiceInstances;
 import com.tencent.polaris.api.pojo.ExtendedMetadata;
+import com.tencent.polaris.api.pojo.InstanceType;
+import com.tencent.polaris.api.pojo.RetStatus;
 import com.tencent.polaris.api.pojo.ServiceKey;
 import com.tencent.polaris.api.rpc.InstanceRegisterRequest;
 import com.tencent.polaris.api.rpc.InstanceRegisterResponse;
@@ -52,6 +54,7 @@ import io.modelcontextprotocol.server.transport.HttpServletStreamableServerTrans
 import io.modelcontextprotocol.spec.McpSchema;
 
 import org.apache.catalina.startup.Tomcat;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
@@ -80,6 +83,15 @@ class HarnessIntegrationTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void registeredHarnessDiscoversMcpLoadsSkillsAndDelegatesThroughA2a(boolean mounted) throws Exception {
+        exerciseHarness(mounted, true);
+    }
+
+    @Test
+    void offlineCommandsCallMcpAndA2aWithoutSkills() throws Exception {
+        exerciseHarness(false, false);
+    }
+
+    private void exerciseHarness(boolean mounted, boolean skillsEnabled) throws Exception {
         Tomcat tomcat = new Tomcat();
         tomcat.setPort(0);
         tomcat.setBaseDir(temp.resolve("tomcat").toString());
@@ -132,6 +144,9 @@ class HarnessIntegrationTest {
                                         "--server.port=" + a2aPort,
                                         "--server.address=127.0.0.1",
                                         "--demo.workspace=" + temp.resolve("workspaces"),
+                                        "--demo.model-provider=integration-mock",
+                                        "--agentscope.polaris.call-reporting.enabled=" + !skillsEnabled,
+                                        "--agentscope.polaris.skill.enabled=" + skillsEnabled,
                                         "--agentscope.polaris.skill.mounted.enabled=" + mounted,
                                         "--fixture.mcp-port="
                                                 + tomcat.getConnector().getLocalPort())) {
@@ -144,8 +159,15 @@ class HarnessIntegrationTest {
                     .contains("add", "ask_agent");
 
             assertThat(ask(app, "/mcp add {\"a\":19,\"b\":23}")).contains("42");
-            assertThat(ask(app, "/skill-list")).contains("integration-guide");
-            assertThat(ask(app, "/skill integration-guide")).contains("POLARIS_SKILL_CONTENT");
+            if (skillsEnabled) {
+                assertThat(ask(app, "/skill-list")).contains("integration-guide");
+                assertThat(ask(app, "/skill integration-guide")).contains("POLARIS_SKILL_CONTENT");
+            } else {
+                ask(app, "/a2a polaris-harness-agent ping");
+                verify(polaris.consumerAPI()).updateServiceCallResult(argThat(result ->
+                        result.getInstanceType() == InstanceType.A2A && result.getRetStatus() == RetStatus.RetSuccess));
+                assertThat(mcpCalls).hasValue(1);
+            }
             // Delegation discovers this same A2A service and performs a second real HTTP call.
             assertThat(ask(app, "/a2a polaris-harness-agent /mcp add {\"a\":20,\"b\":22}"))
                     .contains("42");
@@ -153,11 +175,19 @@ class HarnessIntegrationTest {
             // A released request must not remove tools needed by the next request.
             assertThat(ask(app, "/mcp add {\"a\":1,\"b\":2}")).contains("3");
             assertThat(mcpCalls).hasValue(3);
-            if (mounted) {
-                verify(polaris.consumerAPI(), atLeastOnce()).getAllInstances(any());
-                verify(polaris.skillAPI(), never()).listSkills(any());
-            } else verify(polaris.skillAPI(), atLeastOnce()).listSkills(any());
-            verify(polaris.skillAPI(), atLeastOnce()).downloadSkill(any());
+            if (skillsEnabled) {
+                if (mounted) {
+                    verify(polaris.consumerAPI(), atLeastOnce()).getAllInstances(any());
+                    verify(polaris.skillAPI(), never()).listSkills(any());
+                } else verify(polaris.skillAPI(), atLeastOnce()).listSkills(any());
+                verify(polaris.skillAPI(), atLeastOnce()).downloadSkill(any());
+            } else {
+                verifyNoInteractions(polaris.skillAPI());
+                verify(polaris.consumerAPI(), times(3)).updateServiceCallResult(argThat(result ->
+                        result.getInstanceType() == InstanceType.MCP && result.getRetStatus() == RetStatus.RetSuccess));
+                verify(polaris.consumerAPI(), times(2)).updateServiceCallResult(argThat(result ->
+                        result.getInstanceType() == InstanceType.A2A && result.getRetStatus() == RetStatus.RetSuccess));
+            }
             verify(polaris.providerAPI()).registerInstance(any());
             app.getBean(PolarisMcpClientFactory.class)
                     .release(app.getBean("harnessToolkit", Toolkit.class));
@@ -251,6 +281,8 @@ class HarnessIntegrationTest {
             when(skills.downloadSkill(any())).thenReturn(download);
             PolarisContextManager context = mock(PolarisContextManager.class);
             when(context.getNamespace()).thenReturn("default");
+            when(context.isCallReportingEnabled()).thenReturn(
+                    env.getProperty("agentscope.polaris.call-reporting.enabled", Boolean.class, false));
             when(context.consumerAPI()).thenReturn(consumer);
             when(context.providerAPI()).thenReturn(provider);
             when(context.skillAPI()).thenReturn(skills);

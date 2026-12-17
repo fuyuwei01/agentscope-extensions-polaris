@@ -251,7 +251,7 @@ See the [MCP examples](agentscope-extensions-polaris-example/mcp/README.md) for 
 
 ## Call Monitoring
 
-Disabled by default. When enabled, the Polaris Java SDK aggregates call counts, outcomes, and latency and sends the metrics to a Prometheus PushGateway. The Polaris discovery address is not the metrics endpoint.
+Disabled by default. When enabled, the Polaris Java SDK aggregates call counts, outcomes, and latency. Choose one collection mode at startup with `call-reporting.mode`: `push` (default) sends metrics to a PushGateway, and `pull` exposes an HTTP endpoint for Prometheus to scrape. The Polaris discovery address is not the metrics endpoint.
 
 ```yaml
 agentscope:
@@ -259,10 +259,25 @@ agentscope:
     address: 127.0.0.1:8091
     call-reporting:
       enabled: true
+      mode: push
       push-gateway-address: 127.0.0.1:9091
 ```
 
 Set the gateway to your deployment's `host:port`. If omitted, the SDK uses its configured gateway, defaulting to discovery of `Polaris/polaris.pushgateway`. In plain Java, configure `properties.getCallReporting()` before creating `PolarisContextManager`. The plain Java MCP and A2A client examples accept `POLARIS_CALL_REPORTING_ENABLED` and `POLARIS_PUSH_GATEWAY_ADDRESS`.
+
+**Pull mode:** Use the configuration below and add the application instance as a Prometheus scrape target with the path `/metrics`. No PushGateway is required.
+
+```yaml
+agentscope:
+  polaris:
+    call-reporting:
+      enabled: true
+      mode: pull
+      pull-host: 127.0.0.1
+      pull-port: 28080
+```
+
+`pull-host` and `pull-port` configure the Polaris SDK admin listener and are shown with their defaults. For remote scraping, bind to a reachable address and restrict inbound access. In plain Java, call `properties.getCallReporting().setMode(PolarisServerProperties.CallReporting.Mode.PULL)` and optionally set the host and port before creating the context. Pull retains the SDK's scrape labels; Barad's URL grouping and the separate `callee_tool` label are push-only.
 
 The new PushGateway format requires a Polaris Java SDK with typed grouping support. The URL grouping label `callee_instance_type` is `mcp` or `agent`. For MCP calls, the body carries the registered entry path (`callee_method`) and tool name (`callee_tool`) separately. The default SDK still uses the legacy format, with the MCP tool name in `callee_method`. To test a newer SDK, override `-Dpolaris-java.version=<SDK version>`. A successful push does not confirm ingestion in Barad.
 
