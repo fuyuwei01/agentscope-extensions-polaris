@@ -1,0 +1,32 @@
+agentscope:
+  model:
+    provider: openai
+  openai:
+    api-key: ${OPENAI_API_KEY:${TOKEN_HUB_API_KEY:}}
+    base-url: ${OPENAI_BASE_URL:${TOKEN_HUB_BASE_URL:https://api.openai.com/v1}}
+    model-name: ${OPENAI_MODEL:gpt-4.1-mini}
+    stream: false
+  agent:
+    enabled: true
+    max-iters: 4
+  a2a:
+    server:
+      enabled: true
+      card:
+        version: '1.0.0'
+        preferred-transport: JSONRPC
+  polaris:
+    enabled: ${POLARIS_ENABLED:true}
+    address: ${POLARIS_DISCOVERY_ADDRESS:127.0.0.1:8091}
+    namespace: ${POLARIS_NAMESPACE:default}
+    token: ${POLARIS_TOKEN:}
+    skill:
+      enabled: false
+    a2a:
+      enabled: true
+      registry:
+        enabled: true
+        ttl: 5
+        port: ${POLARIS_REGISTRY_PORT:1}
+      discovery:
+        enabled: false

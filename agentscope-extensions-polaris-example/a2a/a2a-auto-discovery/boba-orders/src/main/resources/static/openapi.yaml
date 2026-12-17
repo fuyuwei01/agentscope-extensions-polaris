@@ -1,0 +1,145 @@
+openapi: 3.0.3
+info:
+  title: Boba Shop Demo Order API
+  version: 1.0.0
+  description: >-
+    CRUD for local demo orders. The REST API and A2A tools share one in-memory store per process.
+    No authentication or payments; all changes are lost on restart. Do not expose on a public network.
+paths:
+  /api/orders:
+    post:
+      operationId: createOrder
+      summary: Create a demo order
+      requestBody:
+        $ref: '#/components/requestBodies/OrderItems'
+      responses:
+        '201':
+          description: Order created with status PLACED
+          headers:
+            Location:
+              description: Relative URI of the created order
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          description: Missing or invalid order items
+    get:
+      operationId: listOrders
+      summary: List all demo orders
+      responses:
+        '200':
+          description: Current orders sorted by order ID
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Order'
+  /api/orders/{orderId}:
+    parameters:
+      - name: orderId
+        in: path
+        required: true
+        description: Demo order ID (case-insensitive)
+        schema:
+          type: string
+        example: BOBA-1001
+    get:
+      operationId: getOrder
+      summary: Get a demo order by ID
+      responses:
+        '200':
+          $ref: '#/components/responses/Order'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: updateOrder
+      summary: Replace the complete list of items without changing the order status
+      requestBody:
+        $ref: '#/components/requestBodies/OrderItems'
+      responses:
+        '200':
+          $ref: '#/components/responses/Order'
+        '400':
+          description: Missing or invalid order items
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/NotEditable'
+    delete:
+      operationId: deleteOrder
+      summary: Remove a demo order that has not been served
+      responses:
+        '204':
+          description: Order deleted
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/NotEditable'
+components:
+  requestBodies:
+    OrderItems:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items]
+            properties:
+              items:
+                type: array
+                minItems: 1
+                maxItems: 20
+                items:
+                  $ref: '#/components/schemas/Item'
+          example:
+            items:
+              - drink: 云边茉莉
+                quantity: 2
+  responses:
+    Order:
+      description: Demo order details
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Order'
+    NotFound:
+      description: No demo order with this ID
+    NotEditable:
+      description: Order has already been served and cannot be modified or deleted
+  schemas:
+    Item:
+      type: object
+      required: [drink, quantity]
+      properties:
+        drink:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: 云边茉莉
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 2
+    Order:
+      type: object
+      required: [orderId, items, status]
+      properties:
+        orderId:
+          type: string
+          example: BOBA-1001
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Item'
+        status:
+          type: string
+          enum: [PLACED, PREPARING, READY, COLLECTED]
+        pickupCode:
+          type: string
+          nullable: true
+          example: A12

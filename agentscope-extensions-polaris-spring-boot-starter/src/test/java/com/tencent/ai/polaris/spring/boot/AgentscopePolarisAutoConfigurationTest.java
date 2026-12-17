@@ -22,6 +22,8 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 import static org.mockito.ArgumentMatchers.any;
 
+import com.tencent.ai.polaris.a2a.discovery.PolarisAgentCatalog;
+import com.tencent.ai.polaris.a2a.discovery.PolarisSubAgentHook;
 import com.tencent.ai.polaris.core.PolarisContextManager;
 import com.tencent.ai.polaris.spring.boot.a2a.AgentscopeA2aPolarisAutoConfiguration;
 import com.tencent.ai.polaris.spring.boot.config.AgentScopePolarisProperties;
@@ -150,10 +152,12 @@ class AgentscopePolarisAutoConfigurationTest {
     void shouldNotCreateDiscoveryBeanWhenDiscoveryDisabled() {
         runner.withPropertyValues(
                         "agentscope.polaris.a2a.enabled=true",
-                        "agentscope.polaris.a2a.discovery.enabled=false")
+                        "agentscope.polaris.a2a.discovery.enabled=false",
+                        "agentscope.polaris.a2a.discovery.auto-mount.enabled=true")
                 .withBean(PolarisContextManager.class, AgentscopePolarisAutoConfigurationTest::stubContextManager)
                 .run(context -> {
                     assertThat(context).doesNotHaveBean(AgentCardResolver.class);
+                    assertThat(context).doesNotHaveBean(PolarisSubAgentHook.class);
                     assertThat(context).hasSingleBean(AgentRegistry.class);
                 });
     }
@@ -165,9 +169,24 @@ class AgentscopePolarisAutoConfigurationTest {
                 .run(context -> {
                     assertThat(context).hasSingleBean(AgentRegistry.class);
                     assertThat(context).hasSingleBean(AgentCardResolver.class);
+                    assertThat(context).doesNotHaveBean(PolarisAgentCatalog.class);
+                    assertThat(context).doesNotHaveBean(PolarisSubAgentHook.class);
                     assertThat(context.getBean(AgentScopeA2aPolarisProperties.class).getRegistry().getPort())
                             .isEqualTo(1);
                 });
+    }
+
+    @Test
+    void shouldCreateSubAgentHookOnlyOnOptIn() {
+        PolarisAgentCatalog catalog = mock(PolarisAgentCatalog.class);
+        PolarisSubAgentHook hook = mock(PolarisSubAgentHook.class);
+        when(catalog.newHook(7, 4)).thenReturn(hook);
+        runner.withPropertyValues("agentscope.polaris.a2a.discovery.auto-mount.enabled=true",
+                        "agentscope.polaris.a2a.discovery.auto-mount.max-exposed-agents=7",
+                        "agentscope.polaris.a2a.discovery.auto-mount.max-hops=4")
+                .withBean(PolarisContextManager.class, AgentscopePolarisAutoConfigurationTest::stubContextManager)
+                .withBean(PolarisAgentCatalog.class, () -> catalog)
+                .run(context -> assertThat(context.getBean(PolarisSubAgentHook.class)).isSameAs(hook));
     }
 
     @Test

@@ -1,0 +1,31 @@
+spring:
+  config:
+    import: classpath:boba-a2a.yml
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+
+server:
+  port: ${A2A_SERVER_PORT:8889}
+  address: ${A2A_SERVER_ADDRESS:127.0.0.1}
+
+agentscope:
+  agent:
+    name: boba-orders
+    sys-prompt: |-
+      你是云边奶茶铺的订单助手，只处理内存中的演示订单，不收费、不报价。
+      只有用户明确要求下单、修改或取消时才调用对应写工具，每个明确动作只执行一次。
+      下单用 create_order，需每款饮品的名字和正整数杯数。列出订单用 list_orders，查询单笔用 lookup_order。
+      修改用 update_order，必须提供修改后的完整饮品清单；只修改其中一项时先查询订单并保留其他项。
+      明确取消或删除时用 delete_order。单笔查询、修改、取消缺少订单号时先询问，不能猜测。
+      所有成功或失败都以工具结果为准。已出餐的订单不能修改或删除。
+  a2a:
+    server:
+      card:
+        description: 创建、查询、修改和取消云边奶茶铺的演示订单。
+        skills:
+          - id: order-status
+            name: 订单管理与取餐
+            description: 创建和列出演示订单，按订单号查取餐状态、改饮品清单或取消订单；不收费。
+            tags: [orders, pickup, create, update, cancel]
+            examples: ['帮我下单两杯云边茉莉。', '订单 BOBA-1001 可以取餐了吗？']

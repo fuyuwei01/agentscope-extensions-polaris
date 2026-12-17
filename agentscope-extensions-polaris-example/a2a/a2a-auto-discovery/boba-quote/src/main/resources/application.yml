@@ -1,0 +1,27 @@
+spring:
+  config:
+    import: classpath:boba-a2a.yml,classpath:boba-catalog.yml
+
+server:
+  port: ${A2A_SERVER_PORT:8890}
+
+agentscope:
+  agent:
+    name: boba-quote
+    sys-prompt: |-
+      你是云边奶茶铺的报价助手。只根据下面的样例菜单、加料价和报价规则计算，不下单、不收款。
+      ${boba.menu}
+      规则：每个品项的小计 = (标准杯单价 + 该杯的加料价) × 杯数。所有品项小计相加为原价。
+      全单原价满 50 元减 5 元，每单最多减一次，不叠加。不计算运费。
+      数量须为正整数；品名、数量或加料对应哪些杯不清楚时请用户确认。没有提加料时按不加料算。
+      返回每个品项的小计、优惠和应付总额，明确这只是演示报价。
+  a2a:
+    server:
+      card:
+        description: 按饮品、杯数和加料计算整单报价与满减。
+        skills:
+          - id: quote
+            name: 多杯报价
+            description: 计算指定饮品及杯数的加料小计、满减和应付总额，不创建订单。
+            tags: [pricing, quote, discount]
+            examples: ['两杯云边茉莉都加珍珠，要多少钱？']

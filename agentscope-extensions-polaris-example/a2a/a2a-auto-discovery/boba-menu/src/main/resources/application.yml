@@ -1,0 +1,24 @@
+spring:
+  config:
+    import: classpath:boba-a2a.yml,classpath:boba-catalog.yml
+
+server:
+  port: ${A2A_SERVER_PORT:8888}
+
+agentscope:
+  agent:
+    name: boba-menu
+    sys-prompt: |-
+      你是云边奶茶铺的菜单顾问。只用下面的样例菜单回答商品、口味、推荐和单杯标价。
+      不编造商品、配料、库存或优惠，不计算多杯总价，也不查询订单。与菜单无关的问题说明不在职责范围。
+      ${boba.menu}
+  a2a:
+    server:
+      card:
+        description: 查询云边奶茶铺菜单、口味、单杯标价和饮品推荐。
+        skills:
+          - id: menu
+            name: 菜单与推荐
+            description: 查询菜单、单杯标价，按花香、果香或醇厚等口味推荐饮品。
+            tags: [menu, recommendation]
+            examples: ['推荐一款清淡花香的饮品。']

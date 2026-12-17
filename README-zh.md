@@ -79,6 +79,30 @@ Spring Boot 客户端通过示例专用配置 `polaris.demo.discovery.agent-name
 默认 `polaris-a2a-example-agent`，也可通过 `A2A_AGENT_NAME` 环境变量设置。例如，启动客户端时传入
 `--polaris.demo.discovery.agent-name=my-agent`。该属性由本项目示例定义，不是 AgentScope 官方 Starter 的配置。
 
+### 自动挂载可见的 A2A 子 Agent
+
+可运行 [云边奶茶铺 A2A 自动发现示例](agentscope-extensions-polaris-example/a2a/a2a-auto-discovery/README.md)，用 OpenAI 模型体验店长自动发现菜单、订单和报价 Agent，并验证工具热更新。
+无公网的测试环境可使用 [离线多 Agent Demo](agentscope-extensions-polaris-example/a2a/a2a-offline-discovery/README.md)，通过 HTTP 查看已发现的子 Agent 并点名调用，无需模型服务。
+
+默认关闭。先通过 `PolarisAgentRegistry` 注册 Agent，并在北极星配置命名空间可见性；手工创建的旧服务也需要确认类型为 `AI_AGENT`。
+在 Spring Boot 中设 `agentscope.polaris.a2a.discovery.auto-mount.enabled=true`，然后将注入的 `PolarisSubAgentHook` 加到需要自动发现的 `ReActAgent` 的 `.hook(...)` 中。非 Spring 应用使用：
+
+```java
+try (var catalog = PolarisAgentCatalog.open(polarisContext)) {
+    var agent = ReActAgent.builder().name("assistant").model(model).hook(catalog.newHook()).build();
+    // 在此作用域内处理用户对话。
+}
+```
+
+北极星 SDK 默认每 `5s`（另有抖动）刷新服务列表，扩展监听服务与实例缓存事件，并每 `60s` 兜底检查。
+只挂载确认有实例的可见服务。明确零实例会在下一轮用户调用时摘除；实例查询暂时失败时保留上次确认有实例的服务，不挂载未知的新服务。同一轮的多次 ReAct 推理使用相同的工具集，静态同名工具优先。请保留 AgentScope 默认的单调用并发保护和 Toolkit 删除能力。
+工具描述优先读取服务 `metadata["ai-agent-capabilities"]`（包含描述和技能的 JSON 字符串），缺失或无效时回退到旧版服务扩展技能。已有服务可通过服务管理设置该键；实例 AgentCard 仍只用于调用。
+默认最多挂载 `20` 个动态工具；调用时仍按实际命名空间解析健康实例，并使用 AgentCard 中的端点。
+自动挂载链路的跳数默认限制为 `3`（上限 `5`），通过 AgentScope A2A 消息元数据传递；只约束装配该 Hook 的客户端和接收端，不覆盖其他 A2A 实现或静态工具。
+可用 `auto-mount.max-exposed-agents`、`auto-mount.fallback-check-interval`、`auto-mount.max-hops` 进行配置；运行时可通过 `catalog.setEnabled(false)` 在下一轮卸载动态工具。
+
+开启前需要支持按类型查询的 Polaris Java SDK，且服务端需支持 `Discover(SERVICES)` 按类型过滤和在响应中回显类型。默认发布依赖仍兼容显式按名称发现；本地联调可用 `-Dpolaris-java.version=<本地构建版本>`。
+
 ## Skill 用法
 
 `PolarisSkillRepository` 实现 AgentScope 的 `AgentSkillRepository` 接口，从北极星拉取已发布的 Skill 包（只读）。完整示例见 [`agentscope-extensions-polaris-example/skill/skill-client`](agentscope-extensions-polaris-example/skill/skill-client)：

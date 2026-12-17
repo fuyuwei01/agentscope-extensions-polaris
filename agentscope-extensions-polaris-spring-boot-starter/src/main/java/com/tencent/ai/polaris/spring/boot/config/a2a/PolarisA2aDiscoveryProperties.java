@@ -16,6 +16,10 @@
 
 package com.tencent.ai.polaris.spring.boot.config.a2a;
 
+import com.tencent.ai.polaris.a2a.discovery.PolarisAgentCatalog;
+
+import java.time.Duration;
+
 /**
  * Discovery behavior properties ({@code agentscope.polaris.a2a.discovery}).
  */
@@ -23,6 +27,7 @@ public class PolarisA2aDiscoveryProperties {
 
     /** Whether to discover agents from Polaris. Default {@code true}. */
     private boolean enabled = true;
+    private AutoMount autoMount = new AutoMount();
 
     public boolean isEnabled() {
         return enabled;
@@ -30,5 +35,54 @@ public class PolarisA2aDiscoveryProperties {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public AutoMount getAutoMount() {
+        return autoMount;
+    }
+
+    public void setAutoMount(AutoMount autoMount) {
+        this.autoMount = autoMount;
+    }
+
+    /** Opt-in settings for dynamically mounting visible A2A agents. */
+    public static class AutoMount {
+
+        private boolean enabled;
+        private int maxExposedAgents = PolarisAgentCatalog.DEFAULT_MAX_EXPOSED_AGENTS;
+        private int maxHops = PolarisAgentCatalog.DEFAULT_MAX_HOPS;
+        private Duration fallbackCheckInterval = PolarisAgentCatalog.DEFAULT_FALLBACK_CHECK_INTERVAL;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public int getMaxExposedAgents() {
+            return maxExposedAgents;
+        }
+
+        public void setMaxExposedAgents(int maxExposedAgents) {
+            this.maxExposedAgents = maxExposedAgents;
+        }
+
+        public int getMaxHops() {
+            return maxHops;
+        }
+
+        public void setMaxHops(int maxHops) {
+            this.maxHops = maxHops;
+        }
+
+        public Duration getFallbackCheckInterval() {
+            return fallbackCheckInterval;
+        }
+
+        public void setFallbackCheckInterval(Duration fallbackCheckInterval) {
+            this.fallbackCheckInterval = fallbackCheckInterval;
+        }
     }
 }

@@ -309,6 +309,12 @@
                                 <artifactId>agentscope-extensions-polaris-example-a2a-mock-model</artifactId>
                                 <artifactId>agentscope-extensions-polaris-example-a2a-server</artifactId>
                                 <artifactId>agentscope-extensions-polaris-example-a2a-client</artifactId>
+                                <artifactId>agentscope-extensions-polaris-example-a2a-auto-discovery</artifactId>
+                                <artifactId>agentscope-extensions-polaris-example-a2a-offline-discovery</artifactId>
+                                <artifactId>agentscope-extensions-polaris-example-a2a-boba-supervisor</artifactId>
+                                <artifactId>agentscope-extensions-polaris-example-a2a-boba-menu</artifactId>
+                                <artifactId>agentscope-extensions-polaris-example-a2a-boba-orders</artifactId>
+                                <artifactId>agentscope-extensions-polaris-example-a2a-boba-quote</artifactId>
                                 <artifactId>agentscope-extensions-polaris-example-a2a-server-spring-boot</artifactId>
                                 <artifactId>agentscope-extensions-polaris-example-a2a-client-spring-boot</artifactId>
                                 <artifactId>agentscope-extensions-polaris-example-skill</artifactId>

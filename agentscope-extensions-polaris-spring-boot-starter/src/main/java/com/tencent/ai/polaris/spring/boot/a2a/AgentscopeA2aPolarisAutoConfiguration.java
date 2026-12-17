@@ -17,6 +17,8 @@
 package com.tencent.ai.polaris.spring.boot.a2a;
 
 import com.tencent.ai.polaris.a2a.discovery.PolarisAgentCardResolver;
+import com.tencent.ai.polaris.a2a.discovery.PolarisAgentCatalog;
+import com.tencent.ai.polaris.a2a.discovery.PolarisSubAgentHook;
 import com.tencent.ai.polaris.a2a.registry.PolarisAgentRegistry;
 import com.tencent.ai.polaris.core.PolarisContextManager;
 import com.tencent.ai.polaris.spring.boot.AgentscopePolarisAutoConfiguration;
@@ -31,6 +33,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
 /**
  * A2A registry and discovery beans backed by Polaris.
@@ -85,5 +88,33 @@ public class AgentscopeA2aPolarisAutoConfiguration {
             matchIfMissing = true)
     public AgentCardResolver polarisAgentCardResolver(PolarisContextManager context) {
         return PolarisAgentCardResolver.builder(context).build();
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = PolarisConstants.A2A_POLARIS_DISCOVERY_PREFIX,
+            name = "enabled", havingValue = "true", matchIfMissing = true)
+    static class A2aDiscoveryConfiguration {
+
+        @Configuration(proxyBeanMethods = false)
+        @ConditionalOnProperty(prefix = PolarisConstants.A2A_POLARIS_DISCOVERY_PREFIX,
+                name = "auto-mount.enabled", havingValue = "true")
+        static class SubAgentAutoMountConfiguration {
+
+            @Bean(destroyMethod = "close")
+            @ConditionalOnMissingBean
+            PolarisAgentCatalog polarisAgentCatalog(PolarisContextManager context,
+                                                   AgentScopeA2aPolarisProperties properties) {
+                return PolarisAgentCatalog.open(context,
+                        properties.getDiscovery().getAutoMount().getFallbackCheckInterval());
+            }
+
+            @Bean
+            @ConditionalOnMissingBean
+            PolarisSubAgentHook polarisSubAgentHook(PolarisAgentCatalog catalog,
+                                                  AgentScopeA2aPolarisProperties properties) {
+                var settings = properties.getDiscovery().getAutoMount();
+                return catalog.newHook(settings.getMaxExposedAgents(), settings.getMaxHops());
+            }
+        }
     }
 }

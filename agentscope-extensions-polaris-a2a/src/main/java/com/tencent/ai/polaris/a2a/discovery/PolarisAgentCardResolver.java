@@ -74,7 +74,11 @@ public class PolarisAgentCardResolver implements AgentCardResolver, AutoCloseabl
      * @param context shared SDK context (namespace + {@link ConsumerAPI})
      */
     public PolarisAgentCardResolver(PolarisContextManager context) {
-        this(context.consumerAPI(), context.getNamespace());
+        this(context, context.getNamespace());
+    }
+
+    public PolarisAgentCardResolver(PolarisContextManager context, String namespace) {
+        this(context.consumerAPI(), namespace);
     }
 
     PolarisAgentCardResolver(ConsumerAPI consumerAPI, String namespace) {

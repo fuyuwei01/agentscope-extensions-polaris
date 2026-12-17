@@ -82,6 +82,35 @@ The Spring Boot client selects the target Polaris service with the demo-specific
 `A2A_AGENT_NAME`). For example, pass `--polaris.demo.discovery.agent-name=my-agent` when starting
 the client. This property is defined by the example, rather than the official AgentScope Starter.
 
+### Auto-mount visible A2A sub-agents
+
+Run the [Boba shop auto-discovery example](agentscope-extensions-polaris-example/a2a/a2a-auto-discovery/README.md)
+to discover independent menu, order and quote agents, and verify updates without restarting the OpenAI-backed supervisor.
+For a network-isolated test environment, use the [offline echo demo](agentscope-extensions-polaris-example/a2a/a2a-offline-discovery/README.md)
+to list and call discovered sub-agents by name over HTTP without an LLM service.
+
+Register agents with `PolarisAgentRegistry` and configure their visibility in Polaris. Auto-mount is
+off by default. With Spring Boot, set `agentscope.polaris.a2a.discovery.auto-mount.enabled=true`,
+then attach the injected `PolarisSubAgentHook` to the selected `ReActAgent` builder with `.hook(...)`.
+For plain Java, open `PolarisAgentCatalog.open(polarisContext)`, attach `catalog.newHook()`,
+and close the catalog before closing the shared context.
+
+Polaris refreshes typed service lists every 5 seconds by default, plus jitter. The catalog
+checks instance existence in the background and mounts only visible services with instances.
+The hook applies changes at the next user call, not during ReAct iterations. Static tools win
+name conflicts. A confirmed zero-instance service is removed; a temporary instance lookup
+failure keeps an already verified service eligible but does not mount a new one.
+Tool descriptions use the JSON string in service `metadata["ai-agent-capabilities"]` (description
+and skills), falling back to legacy extended skills. Set the key through service management
+for existing services. Instance metadata still carries the AgentCard used for calls.
+Keep the default single-in-flight call guard and allow Toolkit tool deletion. Dynamic calls use
+the target service's actual namespace and the endpoint in its AgentCard. The default mount cap
+is 20; the default delegation limit is 3 hops (maximum 5) between agents with the hook attached.
+
+Auto-mount requires a Polaris SDK with typed `getServices` and a server that filters and echoes
+the requested type in `Discover(SERVICES)`. For local integration testing, override
+`-Dpolaris-java.version=<locally-built-version>`; the default released dependency remains unchanged.
+
 ## Skill Usage
 
 `PolarisSkillRepository` implements AgentScope's `AgentSkillRepository` interface and fetches published Skill packages from Polaris (read-only). See the full example at [`agentscope-extensions-polaris-example/skill/skill-client`](agentscope-extensions-polaris-example/skill/skill-client):
