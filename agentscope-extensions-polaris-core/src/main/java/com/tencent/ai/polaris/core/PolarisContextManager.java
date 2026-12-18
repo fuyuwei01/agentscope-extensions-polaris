@@ -145,7 +145,7 @@ public class PolarisContextManager implements AutoCloseable {
             ((ServerConnectorConfigImpl) globalConfig.getServerConnector()).setToken(token);
             log.debug("Applied Polaris server connector token");
         }
-        configureCallReporting(globalConfig, properties.getCallReporting());
+        configureCallReporting(globalConfig, properties.getCallReporting(), properties.getAdmin());
         applySkillConnectorAddresses(config, properties.skillAddressList());
         LosslessConfigImpl losslessConfig = (LosslessConfigImpl) config.getProvider().getLossless();
         losslessConfig.setEnable(false);
@@ -155,7 +155,8 @@ public class PolarisContextManager implements AutoCloseable {
     }
 
     private static void configureCallReporting(
-            GlobalConfigImpl globalConfig, PolarisServerProperties.CallReporting reporting) {
+            GlobalConfigImpl globalConfig, PolarisServerProperties.CallReporting reporting,
+            PolarisServerProperties.Admin admin) {
         StatReporterConfigImpl statReporter = globalConfig.getStatReporter();
         statReporter.setEnable(reporting.isEnabled());
         if (!reporting.isEnabled()) {
@@ -172,13 +173,13 @@ public class PolarisContextManager implements AutoCloseable {
                 }
             }
             case PULL -> {
-                String host = reporting.getPullHost();
-                int port = reporting.getPullPort();
+                String host = admin.getHost();
+                int port = admin.getPort();
                 if (host == null || host.isBlank()) {
-                    throw new IllegalArgumentException("call-reporting.pull-host must not be blank");
+                    throw new IllegalArgumentException("agentscope.polaris.admin.host must not be blank");
                 }
                 if (port < 1 || port > 65535) {
-                    throw new IllegalArgumentException("call-reporting.pull-port must be between 1 and 65535");
+                    throw new IllegalArgumentException("agentscope.polaris.admin.port must be between 1 and 65535");
                 }
                 globalConfig.getAdmin().setHost(host.trim());
                 globalConfig.getAdmin().setPort(port);

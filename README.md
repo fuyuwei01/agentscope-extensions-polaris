@@ -273,11 +273,12 @@ agentscope:
     call-reporting:
       enabled: true
       mode: pull
-      pull-host: 127.0.0.1
-      pull-port: 28080
+    admin:
+      host: 127.0.0.1
+      port: 28080
 ```
 
-`pull-host` and `pull-port` configure the Polaris SDK admin listener and are shown with their defaults. For remote scraping, bind to a reachable address and restrict inbound access. In plain Java, call `properties.getCallReporting().setMode(PolarisServerProperties.CallReporting.Mode.PULL)` and optionally set the host and port before creating the context. Pull retains the SDK's scrape labels; Barad's URL grouping and the separate `callee_tool` label are push-only.
+`admin.host` and `admin.port` configure the Polaris SDK admin listener in pull mode and are shown with their defaults. For remote scraping, bind to a reachable address and restrict inbound access. In plain Java, call `properties.getCallReporting().setMode(PolarisServerProperties.CallReporting.Mode.PULL)` and optionally set the host and port through `properties.getAdmin()` before creating the context. Pull retains the SDK's scrape labels; Barad's URL grouping and the separate `callee_tool` label are push-only.
 
 The new PushGateway format requires a Polaris Java SDK with typed grouping support. The URL grouping label `callee_instance_type` is `mcp` or `agent`. For MCP calls, the body carries the registered entry path (`callee_method`) and tool name (`callee_tool`) separately. The default SDK still uses the legacy format, with the MCP tool name in `callee_method`. To test a newer SDK, override `-Dpolaris-java.version=<SDK version>`. A successful push does not confirm ingestion in Barad.
 

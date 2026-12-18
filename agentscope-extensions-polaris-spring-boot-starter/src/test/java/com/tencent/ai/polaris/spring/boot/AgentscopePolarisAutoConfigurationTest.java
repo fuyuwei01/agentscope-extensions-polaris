@@ -254,20 +254,21 @@ class AgentscopePolarisAutoConfigurationTest {
     }
 
     @Test
-    void shouldBindPullModeAndEndpoint() {
+    void shouldBindPullModeAndAdminEndpoint() {
         new ApplicationContextRunner()
                 .withUserConfiguration(PropertiesOnlyConfig.class)
                 .withPropertyValues(
                         "agentscope.polaris.call-reporting.enabled=true",
                         "agentscope.polaris.call-reporting.mode=pull",
-                        "agentscope.polaris.call-reporting.pull-host=0.0.0.0",
-                        "agentscope.polaris.call-reporting.pull-port=29080")
+                        "agentscope.polaris.admin.host=0.0.0.0",
+                        "agentscope.polaris.admin.port=29080")
                 .run(context -> {
-                    var reporting = context.getBean(AgentScopePolarisProperties.class).getCallReporting();
+                    var properties = context.getBean(AgentScopePolarisProperties.class);
+                    var reporting = properties.getCallReporting();
                     assertThat(reporting.isEnabled()).isTrue();
                     assertThat(reporting.getMode().name()).isEqualTo("PULL");
-                    assertThat(reporting.getPullHost()).isEqualTo("0.0.0.0");
-                    assertThat(reporting.getPullPort()).isEqualTo(29080);
+                    assertThat(properties.getAdmin().getHost()).isEqualTo("0.0.0.0");
+                    assertThat(properties.getAdmin().getPort()).isEqualTo(29080);
                 });
     }
 

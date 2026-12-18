@@ -264,11 +264,12 @@ agentscope:
     call-reporting:
       enabled: true
       mode: pull
-      pull-host: 127.0.0.1
-      pull-port: 28080
+    admin:
+      host: 127.0.0.1
+      port: 28080
 ```
 
-`pull-host` 和 `pull-port` 是 Polaris SDK 的 Admin 监听地址，以上为默认值。本机采集可直接用 `http://127.0.0.1:28080/metrics`；远程采集需绑定采集器可访问的地址，并限制入站访问。普通 Java 在创建上下文前调用 `properties.getCallReporting().setMode(PolarisServerProperties.CallReporting.Mode.PULL)`，按需调用 `setPullHost(...)` 和 `setPullPort(...)`。拉取使用 SDK 原有的指标标签；Barad 的 URL 类型分组和独立 `callee_tool` 标签目前仅用于推送。
+`admin.host` 和 `admin.port` 配置 Pull 模式下 Polaris SDK 的 Admin 监听地址，以上为默认值。本机采集可直接用 `http://127.0.0.1:28080/metrics`；远程采集需绑定采集器可访问的地址，并限制入站访问。普通 Java 在创建上下文前调用 `properties.getCallReporting().setMode(PolarisServerProperties.CallReporting.Mode.PULL)`，通过 `properties.getAdmin()` 按需设置主机和端口。拉取使用 SDK 原有的指标标签；Barad 的 URL 类型分组和独立 `callee_tool` 标签目前仅用于推送。
 
 - **MCP**：由 `PolarisMcpClientWrapper` 自动记录发往选中实例的工具调用，MCP `isError=true` 和调用异常都记为失败。
 - **远程子 Agent（A2A）**：用 `polarisAgentCardResolver.agentBuilder(agentName).build()` 创建客户端，而不是直接把 resolver 传给 `A2aAgent.builder()`。保留默认的单调用并发保护；指标使用该次调用选中的北极星注册实例，按 AgentScope 的 `PostCallEvent` / `ErrorEvent` 记录结果。

@@ -111,15 +111,27 @@ class PolarisContextManagerTest {
     }
 
     @Test
-    void buildConfiguration_rejectsInvalidPullPort() {
+    void buildConfiguration_usesLoopbackAdminDefaultsForPull() {
         var properties = new PolarisServerProperties();
         properties.getCallReporting().setEnabled(true);
         properties.getCallReporting().setMode(Mode.PULL);
-        properties.getCallReporting().setPullPort(0);
+
+        var admin = PolarisContextManager.buildConfiguration(properties).getGlobal().getAdmin();
+
+        assertEquals("127.0.0.1", admin.getHost());
+        assertEquals(28080, admin.getPort());
+    }
+
+    @Test
+    void buildConfiguration_rejectsInvalidAdminPortForPull() {
+        var properties = new PolarisServerProperties();
+        properties.getCallReporting().setEnabled(true);
+        properties.getCallReporting().setMode(Mode.PULL);
+        properties.getAdmin().setPort(0);
 
         var error = assertThrows(IllegalArgumentException.class,
                 () -> PolarisContextManager.buildConfiguration(properties));
-        assertTrue(error.getMessage().contains("call-reporting.pull-port"));
+        assertTrue(error.getMessage().contains("agentscope.polaris.admin.port"));
     }
 
     @Test
@@ -132,7 +144,8 @@ class PolarisContextManagerTest {
         var reporting = properties.getCallReporting();
         reporting.setEnabled(true);
         reporting.setMode(Mode.PULL);
-        reporting.setPullPort(port);
+        properties.getAdmin().setHost(" 127.0.0.1 ");
+        properties.getAdmin().setPort(port);
         reporting.setPushGatewayAddress("127.0.0.1:9091");
         var config = PolarisContextManager.buildConfiguration(properties);
         config.getGlobal().getAPI().setBindIP("127.0.0.1");
@@ -141,6 +154,7 @@ class PolarisContextManagerTest {
         assertEquals("pull", prometheus.getType());
         assertFalse(List.of("127.0.0.1:9091").equals(prometheus.getAddress()));
         assertEquals("127.0.0.1", config.getGlobal().getAdmin().getHost());
+        assertEquals(port, config.getGlobal().getAdmin().getPort());
 
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/metrics"))
                 .timeout(Duration.ofSeconds(2)).build();

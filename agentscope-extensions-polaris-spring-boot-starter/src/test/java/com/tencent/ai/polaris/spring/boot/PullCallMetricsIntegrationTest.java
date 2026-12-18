@@ -94,7 +94,7 @@ class PullCallMetricsIntegrationTest {
             var reporting = properties.getCallReporting();
             reporting.setEnabled(true);
             reporting.setMode(Mode.PULL);
-            reporting.setPullPort(pullPort);
+            properties.getAdmin().setPort(pullPort);
             reporting.setPushGatewayAddress(HOST + ":" + remotePort);
 
             try (var sdk = new PolarisContextManager(properties)) {
