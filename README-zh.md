@@ -98,8 +98,7 @@ try (var catalog = PolarisAgentCatalog.open(polarisContext)) {
 只挂载确认有实例的可见服务。明确零实例会在下一轮用户调用时摘除；实例查询暂时失败时保留上次确认有实例的服务，不挂载未知的新服务。同一轮的多次 ReAct 推理使用相同的工具集，静态同名工具优先。请保留 AgentScope 默认的单调用并发保护和 Toolkit 删除能力。
 工具描述优先读取服务 `metadata["ai-agent-capabilities"]`（包含描述和技能的 JSON 字符串），缺失或无效时回退到旧版服务扩展技能。已有服务可通过服务管理设置该键；实例 AgentCard 仍只用于调用。
 默认最多挂载 `20` 个动态工具；调用时仍按实际命名空间解析健康实例，并使用 AgentCard 中的端点。
-自动挂载链路的跳数默认限制为 `3`（上限 `5`），通过 AgentScope A2A 消息元数据传递；只约束装配该 Hook 的客户端和接收端，不覆盖其他 A2A 实现或静态工具。
-可用 `auto-mount.max-exposed-agents`、`auto-mount.fallback-check-interval`、`auto-mount.max-hops` 进行配置；运行时可通过 `catalog.setEnabled(false)` 在下一轮卸载动态工具。
+可用 `auto-mount.max-exposed-agents`、`auto-mount.fallback-check-interval` 进行配置；运行时可通过 `catalog.setEnabled(false)` 在下一轮卸载动态工具。
 
 开启前需要支持按类型查询的 Polaris Java SDK，且服务端需支持 `Discover(SERVICES)` 按类型过滤和在响应中回显类型。默认发布依赖仍兼容显式按名称发现；本地联调可用 `-Dpolaris-java.version=<本地构建版本>`。
 

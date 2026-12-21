@@ -37,7 +37,6 @@ import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.model.ChatResponse;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.model.ToolSchema;
-import io.agentscope.core.tool.ToolCallParam;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 import shade.polaris.com.google.protobuf.StringValue;
@@ -54,7 +53,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -125,22 +123,14 @@ class PolarisAgentAutoMountIntegrationTest {
                                     assertInstanceOf(TextBlock.class, result.getOutput().get(0)).getText()));
                     return Flux.just(ChatResponse.builder().content(List.of(TextBlock.builder().text("ok").build())).build());
                 });
-                ReActAgent parent = ReActAgent.builder().name("parent").model(model).hook(catalog.newHook(20, 2)).build();
+                ReActAgent parent = ReActAgent.builder().name("parent").model(model).hook(catalog.newHook()).build();
                 Duration timeout = Duration.ofSeconds(10);
-                parent.call(user(1)).block(timeout);
-                var tool = parent.getToolkit().getTool(toolName);
-                assertNotNull(tool);
+                parent.call(user()).block(timeout);
+                assertNotNull(parent.getToolkit().getTool(toolName));
                 assertNotNull(resultSeenByModel.get());
                 assertTrue(resultSeenByModel.get().contains("remote reply"), resultSeenByModel::get);
-                assertTrue(request.get().contains("\"polaris-a2a-hop\":2"));
-
-                parent.call(user(2)).block(timeout);
-                request.set(null);
-                ToolCallParam call = ToolCallParam.builder().agent(parent).input(Map.of("message", "ping")).build();
-                ToolResultBlock exhausted = tool.callAsync(call).block(timeout);
-                assertTrue(assertInstanceOf(TextBlock.class, exhausted.getOutput().get(0)).getText().contains("hop limit"));
-                assertNull(request.get());
-                assertThrows(RuntimeException.class, () -> parent.call(user(3)).block(timeout));
+                assertNotNull(request.get());
+                assertTrue(request.get().contains("\"text\":\"ping\""), request::get);
 
                 addService.invoke(naming.getNamingService(), service.toBuilder()
                         .putMetadata(PolarisA2aConstants.META_AGENT_CAPABILITIES, "{\"description\":\"Manage quotes\"}")
@@ -150,7 +140,7 @@ class PolarisAgentAutoMountIntegrationTest {
                         && System.nanoTime() < metadataDeadline) {
                     Thread.sleep(20);
                 }
-                parent.call(user(0)).block(timeout);
+                parent.call(user()).block(timeout);
                 assertTrue(parent.getToolkit().getTool(toolName).getDescription().contains("Manage quotes"));
 
                 removeService.invoke(naming.getNamingService(), new ServiceKey(context.getNamespace(), serviceName));
@@ -160,7 +150,7 @@ class PolarisAgentAutoMountIntegrationTest {
                 }
                 assertTrue(catalog.snapshot().isEmpty(), "SDK refresh published an empty list after removal");
                 assertNotNull(parent.getToolkit().getTool(toolName));
-                parent.call(user(0)).block(timeout);
+                parent.call(user()).block(timeout);
                 assertNull(parent.getToolkit().getTool(toolName));
             }
         } finally {
@@ -177,8 +167,7 @@ class PolarisAgentAutoMountIntegrationTest {
         }
     }
 
-    private static Msg user(int hop) {
-        return Msg.builder().role(MsgRole.USER).textContent("hello")
-                .metadata(Map.of(PolarisSubAgentHook.HOP_METADATA, hop)).build();
+    private static Msg user() {
+        return Msg.builder().role(MsgRole.USER).textContent("hello").build();
     }
 }

@@ -50,7 +50,6 @@ public class PolarisA2aDiscoveryProperties {
 
         private boolean enabled;
         private int maxExposedAgents = PolarisAgentCatalog.DEFAULT_MAX_EXPOSED_AGENTS;
-        private int maxHops = PolarisAgentCatalog.DEFAULT_MAX_HOPS;
         private Duration fallbackCheckInterval = PolarisAgentCatalog.DEFAULT_FALLBACK_CHECK_INTERVAL;
 
         public boolean isEnabled() {
@@ -67,14 +66,6 @@ public class PolarisA2aDiscoveryProperties {
 
         public void setMaxExposedAgents(int maxExposedAgents) {
             this.maxExposedAgents = maxExposedAgents;
-        }
-
-        public int getMaxHops() {
-            return maxHops;
-        }
-
-        public void setMaxHops(int maxHops) {
-            this.maxHops = maxHops;
         }
 
         public Duration getFallbackCheckInterval() {

@@ -113,7 +113,7 @@ public class AgentscopeA2aPolarisAutoConfiguration {
             PolarisSubAgentHook polarisSubAgentHook(PolarisAgentCatalog catalog,
                                                   AgentScopeA2aPolarisProperties properties) {
                 var settings = properties.getDiscovery().getAutoMount();
-                return catalog.newHook(settings.getMaxExposedAgents(), settings.getMaxHops());
+                return catalog.newHook(settings.getMaxExposedAgents());
             }
         }
     }

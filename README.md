@@ -104,8 +104,7 @@ Tool descriptions use the JSON string in service `metadata["ai-agent-capabilitie
 and skills), falling back to legacy extended skills. Set the key through service management
 for existing services. Instance metadata still carries the AgentCard used for calls.
 Keep the default single-in-flight call guard and allow Toolkit tool deletion. Dynamic calls use
-the target service's actual namespace and the endpoint in its AgentCard. The default mount cap
-is 20; the default delegation limit is 3 hops (maximum 5) between agents with the hook attached.
+the target service's actual namespace and the endpoint in its AgentCard. The default mount cap is 20.
 
 Auto-mount requires a Polaris SDK with typed `getServices` and a server that filters and echoes
 the requested type in `Discover(SERVICES)`. For local integration testing, override

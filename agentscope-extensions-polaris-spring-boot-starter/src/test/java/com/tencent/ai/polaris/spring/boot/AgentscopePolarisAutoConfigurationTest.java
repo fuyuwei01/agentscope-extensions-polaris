@@ -180,10 +180,9 @@ class AgentscopePolarisAutoConfigurationTest {
     void shouldCreateSubAgentHookOnlyOnOptIn() {
         PolarisAgentCatalog catalog = mock(PolarisAgentCatalog.class);
         PolarisSubAgentHook hook = mock(PolarisSubAgentHook.class);
-        when(catalog.newHook(7, 4)).thenReturn(hook);
+        when(catalog.newHook(7)).thenReturn(hook);
         runner.withPropertyValues("agentscope.polaris.a2a.discovery.auto-mount.enabled=true",
-                        "agentscope.polaris.a2a.discovery.auto-mount.max-exposed-agents=7",
-                        "agentscope.polaris.a2a.discovery.auto-mount.max-hops=4")
+                        "agentscope.polaris.a2a.discovery.auto-mount.max-exposed-agents=7")
                 .withBean(PolarisContextManager.class, AgentscopePolarisAutoConfigurationTest::stubContextManager)
                 .withBean(PolarisAgentCatalog.class, () -> catalog)
                 .run(context -> assertThat(context.getBean(PolarisSubAgentHook.class)).isSameAs(hook));

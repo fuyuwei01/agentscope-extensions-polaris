@@ -62,7 +62,6 @@ public final class PolarisAgentCatalog implements AutoCloseable {
 
     public static final Duration DEFAULT_FALLBACK_CHECK_INTERVAL = Duration.ofSeconds(60);
     public static final int DEFAULT_MAX_EXPOSED_AGENTS = 20;
-    public static final int DEFAULT_MAX_HOPS = 3;
 
     private static final Logger log = LoggerFactory.getLogger(PolarisAgentCatalog.class);
     private static final int MAX_CONCURRENT_INSTANCE_CHECKS = 4;
@@ -134,11 +133,7 @@ public final class PolarisAgentCatalog implements AutoCloseable {
     }
 
     public PolarisSubAgentHook newHook(int maxExposedAgents) {
-        return newHook(maxExposedAgents, DEFAULT_MAX_HOPS);
-    }
-
-    public PolarisSubAgentHook newHook(int maxExposedAgents, int maxHops) {
-        return new PolarisSubAgentHook(this, maxExposedAgents, maxHops, resolverFactory);
+        return new PolarisSubAgentHook(this, maxExposedAgents, resolverFactory);
     }
 
     /** Toggles dynamic tools at the next user call, without changing existing static tools. */

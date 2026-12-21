@@ -23,10 +23,7 @@ import io.agentscope.core.a2a.agent.A2aAgent;
 import io.agentscope.core.hook.Hook;
 import io.agentscope.core.hook.HookEvent;
 import io.agentscope.core.hook.PreCallEvent;
-import io.agentscope.core.message.Msg;
-import io.agentscope.core.message.ToolResultBlock;
 import io.agentscope.core.tool.AgentTool;
-import io.agentscope.core.tool.ToolCallParam;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.core.tool.subagent.SubAgentConfig;
 import io.agentscope.core.tool.subagent.SubAgentTool;
@@ -53,38 +50,27 @@ public final class PolarisSubAgentHook implements Hook {
     private static final Logger log = LoggerFactory.getLogger(PolarisSubAgentHook.class);
     private static final String TOOL_PREFIX = "remote_agent_";
     private static final int MAX_TOOL_NAME_LENGTH = 64;
-    static final String HOP_METADATA = "polaris-a2a-hop";
-    private static final Object OUTBOUND_HOP = new Object();
 
     private final PolarisAgentCatalog catalog;
     private final int maxExposedAgents;
-    private final int maxHops;
     private final Function<String, PolarisAgentCardResolver> resolverFactory;
     private final Map<Toolkit, Mounts> byToolkit = new WeakHashMap<>();
 
-    PolarisSubAgentHook(PolarisAgentCatalog catalog, int maxExposedAgents, int maxHops,
+    PolarisSubAgentHook(PolarisAgentCatalog catalog, int maxExposedAgents,
                         Function<String, PolarisAgentCardResolver> resolverFactory) {
         if (maxExposedAgents <= 0) {
             throw new IllegalArgumentException("maxExposedAgents must be positive");
         }
-        if (maxHops < 1 || maxHops > 5) {
-            throw new IllegalArgumentException("maxHops must be between 1 and 5");
-        }
         this.catalog = catalog;
         this.maxExposedAgents = maxExposedAgents;
-        this.maxHops = maxHops;
         this.resolverFactory = resolverFactory;
     }
 
     @Override
     public <T extends HookEvent> Mono<T> onEvent(T event) {
-        if (event instanceof PreCallEvent call && event.getAgent() instanceof ReActAgent agent) {
+        if (event instanceof PreCallEvent && event.getAgent() instanceof ReActAgent agent) {
             return Mono.fromCallable(() -> {
-                int hop = incomingHop(call.getInputMessages());
-                if (hop > maxHops) {
-                    throw new IllegalArgumentException("Polaris A2A hop limit exceeded");
-                }
-                apply(agent, catalog.snapshot(), hop);
+                apply(agent, catalog.snapshot());
                 return event;
             }).subscribeOn(Schedulers.boundedElastic());
         }
@@ -116,14 +102,13 @@ public final class PolarisSubAgentHook implements Hook {
     public record MountedAgent(String namespace, String name, String toolName) {
     }
 
-    private void apply(ReActAgent agent, List<Candidate> snapshot, int hop) {
+    private void apply(ReActAgent agent, List<Candidate> snapshot) {
         Toolkit toolkit = agent.getToolkit();
         Mounts mounts;
         synchronized (byToolkit) {
             mounts = byToolkit.computeIfAbsent(toolkit, unused -> new Mounts());
         }
         synchronized (mounts) {
-            mounts.hop = hop;
             reconcile(agent, toolkit, snapshot, mounts);
         }
     }
@@ -177,20 +162,8 @@ public final class PolarisSubAgentHook implements Hook {
                     || !previous.candidate().namespace().equals(candidate.namespace())
                     ? resolverFactory.apply(candidate.namespace()) : previous.resolver();
             SubAgentTool tool = new SubAgentTool(
-                    () -> A2aAgent.builder().name(candidate.name()).agentCardResolver(resolver)
-                            .hook(new OutboundHopHook()).build(),
-                    SubAgentConfig.builder().toolName(name).description(candidate.description()).build()) {
-                @Override
-                public Mono<ToolResultBlock> callAsync(ToolCallParam param) {
-                    return Mono.defer(() -> {
-                        int hop = mounts.hop;
-                        if (hop >= maxHops) {
-                            return Mono.just(ToolResultBlock.error("Polaris A2A hop limit reached"));
-                        }
-                        return super.callAsync(param).contextWrite(context -> context.put(OUTBOUND_HOP, hop + 1));
-                    });
-                }
-            };
+                    () -> A2aAgent.builder().name(candidate.name()).agentCardResolver(resolver).build(),
+                    SubAgentConfig.builder().toolName(name).description(candidate.description()).build());
             if (toolkit.getTool(name) != current) {
                 return;
             }
@@ -199,50 +172,6 @@ public final class PolarisSubAgentHook implements Hook {
         } catch (RuntimeException error) {
             log.warn("Unable to mount Polaris Agent '{}/{}': {}",
                     candidate.namespace(), candidate.name(), error.getMessage());
-        }
-    }
-
-    private static int incomingHop(List<Msg> messages) {
-        int hop = 0;
-        if (messages != null) {
-            for (Msg message : messages) {
-                Map<String, Object> metadata = message.getMetadata();
-                if (metadata == null || !metadata.containsKey(HOP_METADATA)) {
-                    continue;
-                }
-                Object value = metadata.get(HOP_METADATA);
-                if (value == null || !value.toString().matches("[0-5]")) {
-                    throw new IllegalArgumentException("Invalid Polaris A2A hop metadata");
-                }
-                hop = Math.max(hop, Integer.parseInt(value.toString()));
-            }
-        }
-        return hop;
-    }
-
-    private static final class OutboundHopHook implements Hook {
-        @Override
-        public <T extends HookEvent> Mono<T> onEvent(T event) {
-            if (!(event instanceof PreCallEvent call)) {
-                return Mono.just(event);
-            }
-            return Mono.deferContextual(context -> {
-                if (context.hasKey(OUTBOUND_HOP)) {
-                    int hop = context.get(OUTBOUND_HOP);
-                    call.setInputMessages(call.getInputMessages().stream().map(message -> withHop(message, hop)).toList());
-                }
-                return Mono.just(event);
-            });
-        }
-
-        private static Msg withHop(Msg message, int hop) {
-            Map<String, Object> metadata = new HashMap<>();
-            if (message.getMetadata() != null) {
-                metadata.putAll(message.getMetadata());
-            }
-            metadata.put(HOP_METADATA, hop);
-            return Msg.builder().id(message.getId()).name(message.getName()).role(message.getRole())
-                    .content(message.getContent()).timestamp(message.getTimestamp()).metadata(metadata).build();
         }
     }
 
@@ -263,7 +192,6 @@ public final class PolarisSubAgentHook implements Hook {
     }
 
     private static final class Mounts {
-        private volatile int hop;
         private final Map<String, Mounted> tools = new HashMap<>();
         private List<Candidate> lastSnapshot;
     }
